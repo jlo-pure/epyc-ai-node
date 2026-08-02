@@ -3,9 +3,9 @@
 Use the dual-EPYC CFD node (`DUALEPYC`, 10.55.0.3) as a **CPU-only LLM inference
 server** during the hours it isn't solving CFD, and consume it from OpenClaw.
 
-**Status: scanned and planned. Nothing installed on the node yet.**
-No load has been run and no software has been staged — the next step needs an
-explicit go.
+**Status: scanned, benchmarked, planned. Nothing installed on the node yet.**
+Memory bandwidth has been measured (approved load run, 2026-08-02). No inference
+software has been staged and no weights downloaded — that needs an explicit go.
 
 ## Docs
 
@@ -14,14 +14,19 @@ explicit go.
 | [NODE_HARDWARE_2026-08-02.md](docs/NODE_HARDWARE_2026-08-02.md) | Live hardware scan + three things that changed since the last recorded state |
 | [MODEL_PLAN.md](docs/MODEL_PLAN.md) | Which models are worth running, expected throughput, benchmark ladder |
 | [ACCESS_ARCHITECTURE.md](docs/ACCESS_ARCHITECTURE.md) | Network reality, OpenClaw wiring, the two operational blockers |
+| [results/BANDWIDTH_FINDINGS.md](results/BANDWIDTH_FINDINGS.md) | Measured memory bandwidth + the NUMA-placement trap that costs 3× |
 
 ## The short version
 
 **The box is a good MoE inference host and a bad dense one.** 128 GB of DDR4-3200
-across 16 channels (~410 GB/s theoretical, realistically ~120–200 GB/s once NUMA is
-accounted for), 32C/64T, and no GPU. Memory bandwidth sets the token rate, so
+across 16 channels, 32C/64T, no GPU. Measured **61.5 GB/s** of usable memory bandwidth
+(a floor — the test kernel had no AVX2). Memory bandwidth sets the token rate, so
 Mixture-of-Experts models — which only read a few billion active params per token —
 are the only ones that stay interactive.
+
+**NUMA placement is a correctness requirement, not a tuning knob.** Under default
+allocation the box delivers a flat **~20 GB/s** — one node, 2 of 16 channels — no matter
+how many threads run. Explicit per-node placement is what unlocks the other 3×.
 
 **Target model: `gpt-oss-120b`** (117B total / 5.1B active, ~63 GB at native MXFP4).
 It fits in 128 GB, cannot fit the AI PC's 16 GB RTX 4080 SUPER, and should decode at a
@@ -61,6 +66,7 @@ physically removed. CPU-only.
 
 ## Next step
 
-Measure actual memory bandwidth (~5 min, light load). That one number predicts every
-model's decode rate and reveals whether dual-socket NUMA helps or hurts here — it
-should happen before anything is downloaded or installed.
+Stage `llama.cpp` + `gpt-oss-20b` (~12 GB) onto the node and run `llama-bench`. That
+replaces every derived estimate here with real prompt-processing and token-generation
+numbers, and settles the prefill question. Requires downloading on the AI PC and
+copying in over the cluster link — needs a go.

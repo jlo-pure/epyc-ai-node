@@ -29,14 +29,16 @@ work there, which the 4080 simply cannot hold.
 ## Shortlist
 
 Sizes are approximate GGUF/MXFP4 on-disk. Throughput is **estimated** from the
-bandwidth model above at an assumed 120–160 GB/s effective — **all of these need to be
-measured, they are not observations.**
+bandwidth model above, now anchored on the **measured 61.5 GB/s floor** (2026-08-02,
+see [../results/BANDWIDTH_FINDINGS.md](../results/BANDWIDTH_FINDINGS.md)) with ~100 GB/s
+as the optimistic case for tuned AVX2 kernels. The bandwidth is real; the **token rates
+below are still derived, not observed** — they need `llama-bench` to confirm.
 
 ### Tier 1 — the flagship for this box
 
 | Model | Total / active | Quant | Size | Est. decode | Notes |
 |---|---|---|---|---|---|
-| **gpt-oss-120b** | 117B / 5.1B | MXFP4 (native) | **~63 GB** | **~12–25 tok/s** | Ships natively at 4-bit; fits 128 GB with room for KV cache. Strong reasoning + tool use. **Primary candidate.** |
+| **gpt-oss-120b** | 117B / 5.1B | MXFP4 (native) | **~63 GB** | **~15–25 tok/s** | Ships natively at 4-bit; fits 128 GB with room for KV cache. Strong reasoning + tool use. **Primary candidate.** |
 
 This is the model that justifies the project. It cannot run on the 4080, it fits here
 comfortably, and only ~5B params are active per token so it stays interactive.
@@ -97,10 +99,10 @@ Ollama stays on the **AI PC** (already installed, on 127.0.0.1:11434) for GPU wo
 Everything below is a load run on a node governed by the thermal-ramp rule, so it is
 sequenced as a ramp and needs an explicit go before each stage.
 
-**Step 0 — bandwidth truth.** Measure actual achievable memory bandwidth
-(STREAM-equivalent) at 8 / 16 / 24 / 32 / 48 / 64 threads, and separately for
-1-socket vs 2-socket. This single number predicts every model's decode rate and tells
-us whether dual-socket NUMA is helping or hurting. ~5 min, light.
+**Step 0 — bandwidth truth. ✅ DONE 2026-08-02: 61.5 GB/s** across 8 NUMA nodes, and the
+discovery that default (non-NUMA-pinned) allocation collapses it to ~20 GB/s. Thermally
+a non-event — CPU peaked 42 °C, VR_DIMM 55 °C, far below the abort thresholds.
+See [../results/BANDWIDTH_FINDINGS.md](../results/BANDWIDTH_FINDINGS.md).
 
 **Step 1 — pipeline smoke test.** `gpt-oss-20b` (~12 GB). Confirms the runtime, the
 API, and the OpenClaw wiring end to end on a model small enough that nothing can go

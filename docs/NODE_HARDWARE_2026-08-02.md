@@ -40,11 +40,14 @@ good for memory-bound work: each core gets a large share of fabric and L3, and
 ### Bandwidth budget (this is the number that sets token rate)
 
 - Theoretical: 3200 MT/s × 8 B × 8 ch = **204.8 GB/s per socket**, **409.6 GB/s** aggregate.
-- Realistic STREAM-class on Rome @ DDR4-3200: ~70–80% → **~145–165 GB/s per socket**.
-- Dual-socket, NUMA-interleaved (what an LLM actually does): expect **~120–200 GB/s
-  effective**, because roughly half of all weight reads cross Infinity Fabric.
-
-Not yet measured on this box — that is benchmark step 0.
+- **Measured 2026-08-02: 61.5 GB/s** (STREAM triad, 8 NUMA nodes, 64 threads). Full
+  write-up in [../results/BANDWIDTH_FINDINGS.md](../results/BANDWIDTH_FINDINGS.md).
+  Treat it as a **floor** — the kernel was scalar C# with no AVX2, so llama.cpp's tuned
+  kernels should extract more. ~100 GB/s is a reasonable working assumption until
+  `llama-bench` says otherwise.
+- ⚠ **That bandwidth only appears with explicit NUMA placement.** Under default
+  allocation the same benchmark measured a flat **~20 GB/s** — one node, 2 of 16
+  channels — regardless of thread count. Getting NUMA placement wrong costs ~3×.
 
 ## GPU
 
