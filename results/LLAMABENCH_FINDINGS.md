@@ -58,14 +58,14 @@ engine.
 
 Implication for deployment: **do not run `llama-server` with a single thread count.**
 It takes `--threads` (decode) and `--threads-batch` (prefill) separately, so the correct
-configuration is roughly:
+configuration for this box is:
 
 ```
-llama-server --threads 16 --threads-batch 64
+llama-server --threads 8 --threads-batch 64 --cache-reuse 256
 ```
 
-Using 64 for both costs ~21% of decode speed; using 16 for both costs ~60% of prefill
-speed. This is the highest-value tuning knob found so far.
+Using 64 for both costs ~35% of decode speed; using 8 for both costs ~55% of prefill
+speed. This is the highest-value tuning knob found, and it is free.
 
 ## `--numa distribute` is a no-op on Windows
 
@@ -80,22 +80,31 @@ effective**, roughly half the 61.5 GB/s the machine demonstrably can do. Recover
 would need one `llama-server` per socket (each affinitised, with its own model copy)
 behind a small router — worth trying, but it is a real piece of work, not a flag.
 
-## Prefill vs context length — ⚠ measured at the WRONG thread count
+## Prefill vs context length — the OpenClaw question, answered
+
+At **64 threads** (the correct setting for prefill):
 
 | Context | Rate | Time to first token |
 |---|---|---|
-| pp2048 | 63.4 tok/s | 32 s |
-| pp8192 | 58.2 tok/s | 141 s |
-| pp16384 | 47.5 tok/s | 345 s |
+| pp2048 | 168.3 tok/s | **12 s** |
+| pp8192 | 163.6 tok/s | **50 s** |
+| pp16384 | 139.6 tok/s | **117 s** |
 
-**These ran at 16 threads, not 64** — a harness bug: the stage picked its thread count
-from the *decode* winner, which is exactly the wrong choice for prefill. Since 64
-threads is 2.3× faster at pp512, the real figures should be substantially better.
-Being re-measured; treat the table above as a worst case, not the answer.
+For comparison, the same scan mistakenly run at 16 threads gave 32 s / 141 s / 345 s —
+**2.6–2.9× worse**. That was a harness bug (the stage inherited the *decode* winner,
+which is the wrong end of the ramp for prefill); it has been fixed, and the table above
+is the real result.
 
-Even so, the shape is informative: prefill rate *decays* with context (63 → 58 → 47
-tok/s) as attention cost grows with sequence length, so time-to-first-token grows
-faster than linearly.
+Prefill rate holds up well to 8k and only decays at 16k (168 → 164 → 140 tok/s) as
+attention cost starts to bite, so time-to-first-token grows slightly faster than
+linearly.
+
+**Verdict: prefill is slower than a GPU but not a dealbreaker.** A cold 16k agentic
+context costs ~2 minutes before the first token, 8k costs ~50 s. That is tolerable for
+considered work and painful for rapid iteration. Crucially, `llama-server` caches the
+prompt prefix, so within a conversation only *new* tokens are prefilled — the 2-minute
+figure is the cold-start cost, not a per-turn cost. Keeping `--cache-reuse` on matters
+a great deal here.
 
 ## Can the other 56 threads be recovered? Only for small models
 
@@ -119,13 +128,29 @@ this box over the RTX 4080 SUPER.
 
 ## What this means for the project
 
-For **gpt-oss-20b**, decode at ~13 tok/s is usable for chat but well under the 25–45
-tok/s I estimated from the bandwidth model. The estimate was too optimistic because it
-assumed the engine would achieve the full 61.5 GB/s; it achieves about half.
+For **gpt-oss-20b** the node delivers **~14.6 tok/s decode and ~140–168 tok/s prefill**.
+Decode is well under the 25–45 tok/s I projected from the bandwidth model — that
+estimate assumed the engine would reach the full 61.5 GB/s, and it reaches about half.
+Prefill turned out *better* than feared.
 
-Extrapolating to the actual target, **gpt-oss-120b** (5.1 B active vs 3.6 B, so roughly
-1.4× the bytes per token): expect **~9–10 tok/s**, not the 15–25 previously projected.
-That is slow but not unusable for long-form generation — it is marginal for interactive
-chat and poor for agentic loops, where every tool call re-runs prefill.
+Extrapolating to the real target, **gpt-oss-120b** (5.1 B active vs 3.6 B):
 
-**Prefill remains the deciding factor for OpenClaw**, pending the corrected measurement.
+- **Decode ~9–10 tok/s.** Bytes-per-token scales with active params, so this is a fairly
+  safe extrapolation from a measured number.
+- **Prefill: genuinely uncertain, and probably much worse than a 1.4× scaling suggests.**
+  During batched prefill many tokens route to *different* experts, so a large fraction of
+  the full 117 B parameters get touched per batch — prefill on an MoE behaves far closer
+  to a dense model of the total size than the active-param count implies. This does not
+  extrapolate cleanly and **must be measured**.
+
+So the honest state: decode for the target model is predictable and modest; prefill is
+the open risk, and it is the half that decides OpenClaw usability.
+
+## Caveats
+
+- All numbers are single-stream with an otherwise idle box. Concurrent CFD load would
+  degrade them badly — both workloads contend for the same memory bandwidth.
+- Run-to-run variance on decode is a few percent (the unpinned 8-thread figure came out
+  14.59 and 13.10 in two different runs). Treat single-decimal precision as false.
+- `-r 2` or `-r 3` repetitions only; these are indicative, not tightly bounded.
+- Nothing here tests output quality, only speed.

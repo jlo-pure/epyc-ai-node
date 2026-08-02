@@ -3,9 +3,11 @@
 Use the dual-EPYC CFD node (`DUALEPYC`, 10.55.0.3) as a **CPU-only LLM inference
 server** during the hours it isn't solving CFD, and consume it from OpenClaw.
 
-**Status: scanned, benchmarked, planned. Nothing installed on the node yet.**
-Memory bandwidth has been measured (approved load run, 2026-08-02). No inference
-software has been staged and no weights downloaded — that needs an explicit go.
+**Status: node scanned, llama.cpp + gpt-oss-20b deployed and benchmarked (2026-08-02).**
+Real inference numbers are in. Nothing is running as a service yet, and the target model
+(gpt-oss-120b) has not been downloaded.
+
+On the node: `C:\AI\llamacpp` (llama.cpp b10235, CPU/AVX2), `C:\AI\models\gpt-oss-20b-MXFP4.gguf`.
 
 ## Docs
 
@@ -15,6 +17,7 @@ software has been staged and no weights downloaded — that needs an explicit go
 | [MODEL_PLAN.md](docs/MODEL_PLAN.md) | Which models are worth running, expected throughput, benchmark ladder |
 | [ACCESS_ARCHITECTURE.md](docs/ACCESS_ARCHITECTURE.md) | Network reality, OpenClaw wiring, the two operational blockers |
 | [results/BANDWIDTH_FINDINGS.md](results/BANDWIDTH_FINDINGS.md) | Measured memory bandwidth + the NUMA-placement trap that costs 3× |
+| [results/LLAMABENCH_FINDINGS.md](results/LLAMABENCH_FINDINGS.md) | **Real inference numbers** — decode, prefill, and the thread-count split |
 
 ## The short version
 
@@ -64,9 +67,30 @@ physically removed. CPU-only.
 - **Explicit go before every load run.**
 - **CFD wins.** The inference server must yield when a solver starts.
 
+## Measured, on gpt-oss-20b
+
+| | Rate | Best thread count |
+|---|---|---|
+| Decode (tg128) | **14.6 tok/s** | **8** — exactly one NUMA node |
+| Prefill (pp512) | **151 tok/s** | **64** |
+| Cold 8k context | 50 s to first token | 64 |
+| Cold 16k context | 117 s to first token | 64 |
+
+**Prefill and decode want opposite thread counts**, so the server must set them
+separately — this is the single highest-value tuning knob and it is free:
+
+```bash
+llama-server -m C:\AI\models\gpt-oss-20b-MXFP4.gguf --threads 8 --threads-batch 64 --cache-reuse 256 --host 10.55.0.3 --port 8080
+```
+
+`--numa distribute` is a **no-op on Windows** (Linux-only code path). Decode therefore
+runs at ~33 GB/s effective against the 61.5 GB/s the box can do, and one generation
+stream saturates a single NUMA node — the other 56 threads do nothing for it.
+
 ## Next step
 
-Stage `llama.cpp` + `gpt-oss-20b` (~12 GB) onto the node and run `llama-bench`. That
-replaces every derived estimate here with real prompt-processing and token-generation
-numbers, and settles the prefill question. Requires downloading on the AI PC and
-copying in over the cluster link — needs a go.
+Download `gpt-oss-120b` (~63 GB) and benchmark it. Decode should land near 9–10 tok/s
+(safe extrapolation), but **prefill does not extrapolate** — in batched prefill an MoE
+touches most of its experts, so a 117 B model behaves far closer to dense than its 5.1 B
+active count suggests. That measurement decides whether this node is genuinely useful
+for OpenClaw. Needs a go (63 GB download).
