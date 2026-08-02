@@ -1,0 +1,126 @@
+﻿=== MEMORY SPEED DETAIL ===
+
+DeviceLocator BankLabel Speed ConfiguredClockSpeed ConfiguredVoltage Manufacturer      PartNumber           SerialNumber
+------------- --------- ----- -------------------- ----------------- ------------      ----------           ------------
+DIMM_P0_A0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2E2     30EFC851    
+DIMM_P0_B0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2E2     2A81F4EB    
+DIMM_P0_C0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2E2     2A820B32    
+DIMM_P0_D0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2E2     2A820AEF    
+DIMM_P0_E0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2E2     3D35EE8A    
+DIMM_P0_F0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2R1     3ABEF727    
+DIMM_P0_G0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2E2     3D35EDBC    
+DIMM_P0_H0    BANK 0     3200                 3200              1200 Micron Technology 9ASF1G72PZ-3G2R1     D08A0F94    
+DIMM_P1_I0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     E75CD551    
+DIMM_P1_J0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     599CD570    
+DIMM_P1_K0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     24DC9018    
+DIMM_P1_L0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     855C8455    
+DIMM_P1_M0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     855C8217    
+DIMM_P1_N0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     599CD50F    
+DIMM_P1_O0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     855CC753    
+DIMM_P1_P0    BANK 0     3200                 3200              1200 Kingston          9965690-051.A00G     F05C8D51    
+
+
+
+=== NUMA (GetLogicalProcessorInformationEx via .NET / fallback) ===
+0 : 15.9 GB
+1 : 16 GB
+2 : 16 GB
+3 : 16 GB
+4 : 16 GB
+5 : 16 GB
+6 : 16 GB
+7 : 16 GB
+_total : 127.9 GB
+ProcessorGroups: 64
+GroupCount(.NET): X64
+=== nvidia-smi ===
+NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running. This can also be happening if non-NVIDIA GPU is running as primary display, and NVIDIA GPU is in WDDM mode.
+
+
+=== VIDEO CONTROLLERS (all) ===
+
+
+Name        : ASPEED Graphics Family(WDDM)
+PNPDeviceID : PCI\VEN_1A03&DEV_2000&SUBSYS_10001458&REV_41\5&7658AA3&0&00001D
+AdapterRAM  : 33554432
+Status      : OK
+
+
+
+
+=== PCI DISPLAY/3D DEVICES ===
+
+Status  Class   FriendlyName                 InstanceId                                                     
+------  -----   ------------                 ----------                                                     
+Unknown Display NVIDIA GeForce GTX 1080 Ti   PCI\VEN_10DE&DEV_1B06&SUBSYS_376A1458&REV_A1\4&35D4D31&0&0009  
+OK      Display ASPEED Graphics Family(WDDM) PCI\VEN_1A03&DEV_2000&SUBSYS_10001458&REV_41\5&7658AA3&0&00001D
+
+
+
+=== ISA FEATURES (probe) ===
+=== POWER CAP ===
+Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)
+
+
+
+
+
+
+
+=== INTERNET REACHABILITY (confirming air gap; no data sent) ===
+TCP 8.8.8.8:53 reachable = False
+Default routes:
+
+ifIndex NextHop       RouteMetric
+------- -------       -----------
+     16 192.168.104.1         256
+
+
+
+DNS servers:
+
+InterfaceAlias              ServerAddresses
+--------------              ---------------
+Ethernet                    {192.168.104.1}
+Loopback Pseudo-Interface 1 {}             
+
+
+
+=== FIREWALL PROFILES ===
+
+Name    Enabled DefaultInboundAction
+----    ------- --------------------
+Domain     True        NotConfigured
+Private    True        NotConfigured
+Public     True        NotConfigured
+
+
+
+=== DISK SPEED-RELEVANT / free space ===
+
+DriveLetter FileSystemLabel SizeGB FreeGB
+----------- --------------- ------ ------
+          C                  930.9  189.8
+          D Elements          7452 5105.2
+
+
+
+=== EXISTING SCHEDULED TASKS (powerctl / CFD) ===
+
+TaskName           State
+--------           -----
+CFD_LoadTest       Ready
+CFD_Stress         Ready
+powerctl-WatchIdle Ready
+
+
+
+=== ANSYS / STAR presence ===
+CADConfigLogs
+Shared Files
+v231
+v251
+18.02.008-R8
+Siemens.Simcenter.STAR-CCM.Plus.2302.Build.18.02.008.APT.Series.Plugins
+
+

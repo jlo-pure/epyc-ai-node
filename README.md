@@ -1,0 +1,66 @@
+# epyc-ai-node
+
+Use the dual-EPYC CFD node (`DUALEPYC`, 10.55.0.3) as a **CPU-only LLM inference
+server** during the hours it isn't solving CFD, and consume it from OpenClaw.
+
+**Status: scanned and planned. Nothing installed on the node yet.**
+No load has been run and no software has been staged — the next step needs an
+explicit go.
+
+## Docs
+
+| Doc | What's in it |
+|---|---|
+| [NODE_HARDWARE_2026-08-02.md](docs/NODE_HARDWARE_2026-08-02.md) | Live hardware scan + three things that changed since the last recorded state |
+| [MODEL_PLAN.md](docs/MODEL_PLAN.md) | Which models are worth running, expected throughput, benchmark ladder |
+| [ACCESS_ARCHITECTURE.md](docs/ACCESS_ARCHITECTURE.md) | Network reality, OpenClaw wiring, the two operational blockers |
+
+## The short version
+
+**The box is a good MoE inference host and a bad dense one.** 128 GB of DDR4-3200
+across 16 channels (~410 GB/s theoretical, realistically ~120–200 GB/s once NUMA is
+accounted for), 32C/64T, and no GPU. Memory bandwidth sets the token rate, so
+Mixture-of-Experts models — which only read a few billion active params per token —
+are the only ones that stay interactive.
+
+**Target model: `gpt-oss-120b`** (117B total / 5.1B active, ~63 GB at native MXFP4).
+It fits in 128 GB, cannot fit the AI PC's 16 GB RTX 4080 SUPER, and should decode at a
+usable rate. That combination is the entire justification for the project — for
+anything under ~15 GB, the 4080 is simply faster.
+
+**The likely dealbreaker is prefill, not decode.** Zen2 has AVX2 but no AVX-512, no
+VNNI and no AMX, so prompt *ingestion* is slow — a 20k-token agentic context could
+take minutes before the first token. Benchmark that first; it decides whether this is
+useful for OpenClaw coding work or only for long-form generation.
+
+**Engine: llama.cpp `llama-server`**, not Ollama — it exposes the NUMA controls this
+8-NUMA-node box needs, and it's a plain zip, which matters on an air-gapped host.
+
+## Three corrections this scan turned up
+
+1. **The RAM was replaced.** All 16 DIMMs are now branded Micron/Kingston with valid
+   SPD, running at **DDR4-3200** with 0 WHEA over 388 h uptime. The recorded
+   "11 unbranded Nemix sticks, pinned to 2933" state is obsolete.
+2. **The 70% CPU cap is gone** — `PROCTHROTTLEMAX` is back to 100%.
+3. **The node is not on the main LAN.** Its `192.168.104.50` address is a leftover with
+   no path; the NIC is cabled to the air-gapped cluster switch. Only J_DESKTOP can
+   reach it, so OpenClaw access from any other machine has to proxy through J_DESKTOP.
+
+Also: the `GTX 1080 Ti` still in the PnP tree is a stale entry for a card that has been
+physically removed. CPU-only.
+
+## Constraints inherited from the node
+
+- **Air-gapped.** No internet, ever. Weights are downloaded on the AI PC and copied in
+  over the 1 GbE cluster link (~10–15 min for a 63 GB model).
+- **Thermal ramp.** Step thread counts up gradually; govern on `VR_DIMMG1_TEMP` and
+  `DIMMG1_TEMP` via BMC Redfish, not CPU temp — bandwidth-bound load heats the memory
+  VRM while the CPUs still look cool.
+- **Explicit go before every load run.**
+- **CFD wins.** The inference server must yield when a solver starts.
+
+## Next step
+
+Measure actual memory bandwidth (~5 min, light load). That one number predicts every
+model's decode rate and reveals whether dual-socket NUMA helps or hurts here — it
+should happen before anything is downloaded or installed.

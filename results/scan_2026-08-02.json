@@ -1,0 +1,186 @@
+﻿{
+    "CPU":  [
+                {
+                    "Name":  "AMD EPYC 7F52 16-Core Processor                ",
+                    "Cores":  16,
+                    "Threads":  32,
+                    "MaxClockMHz":  3500,
+                    "CurClockMHz":  3500,
+                    "L2KB":  8192,
+                    "L3KB":  262144,
+                    "SocketDesignation":  "P0"
+                },
+                {
+                    "Name":  "AMD EPYC 7F52 16-Core Processor                ",
+                    "Cores":  16,
+                    "Threads":  32,
+                    "MaxClockMHz":  3500,
+                    "CurClockMHz":  3500,
+                    "L2KB":  8192,
+                    "L3KB":  262144,
+                    "SocketDesignation":  "P1"
+                }
+            ],
+    "ISA":  {
+
+            },
+    "NUMA":  {
+                 "Nodes":  {
+
+                           },
+                 "NodeCount":  0
+             },
+    "Memory":  {
+                   "TotalGB":  127.9,
+                   "DimmCount":  16,
+                   "ConfiguredSpeeds":  "3200MHz x16",
+                   "PerDimmGB":  "8GB x16",
+                   "FreeGB":  120.8,
+                   "AvailableGB":  120.8
+               },
+    "Pagefile":  {
+                     "PeakMB":  129,
+                     "Path":  "C:\\pagefile.sys",
+                     "AllocMB":  19456
+                 },
+    "OS":  {
+               "Caption":  "Microsoft Windows Server 2019 Standard",
+               "Version":  "10.0.17763",
+               "Build":  "17763",
+               "UptimeHours":  388.7
+           },
+    "Volumes":  [
+                    {
+                        "FreeGB":  187.3,
+                        "SizeGB":  930.9,
+                        "Letter":  "C",
+                        "FS":  "NTFS"
+                    },
+                    {
+                        "FreeGB":  5109.2,
+                        "SizeGB":  7452,
+                        "Letter":  "D",
+                        "FS":  "NTFS"
+                    }
+                ],
+    "PhysicalDisks":  [
+                          {
+                              "Health":  "Healthy",
+                              "SizeGB":  931.5,
+                              "Name":  "WD_BLACK SN850X HS 1000GB",
+                              "BusType":  "NVMe",
+                              "MediaType":  "SSD"
+                          },
+                          {
+                              "Health":  "Healthy",
+                              "SizeGB":  7452,
+                              "Name":  "WD Elements 25A3",
+                              "BusType":  "USB",
+                              "MediaType":  "HDD"
+                          }
+                      ],
+    "GPU":  {
+                "RAMMB":  32,
+                "Name":  "ASPEED Graphics Family(WDDM)",
+                "Driver":  "9.0.10.106"
+            },
+    "Net":  {
+                "MAC":  "18-C0-4D-B1-2C-A2",
+                "IPs":  "192.168.104.50,10.55.0.3",
+                "Name":  "Ethernet",
+                "Desc":  "Broadcom NetXtreme-E Dual-port 10GBASE-T Ethernet Controller",
+                "LinkSpeed":  "1 Gbps"
+            },
+    "NetAll":  [
+                   {
+                       "Status":  "Up",
+                       "Name":  "Ethernet",
+                       "Speed":  "1 Gbps"
+                   },
+                   {
+                       "Status":  "Not Present",
+                       "Name":  "Ethernet 2",
+                       "Speed":  "0 bps"
+                   }
+               ],
+    "Load":  {
+                 "CPUPercent":  0.2,
+                 "TopProcs":  "System cpu=257405s wsGB=0 | perfmon cpu=22020s wsGB=0.19 | svchost cpu=2967s wsGB=0.02 | MsMpEng cpu=2895s wsGB=0.26 | powershell cpu=2742s wsGB=0.12 | NVDisplay.Container cpu=2183s wsGB=0.03 | lsass cpu=1452s wsGB=0.04 | svchost cpu=967s wsGB=0.05"
+             },
+    "Power":  {
+                  "ActiveScheme":  "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+                  "ProcThrottleMaxAC":  "Current AC Power Setting Index: 0x00000064"
+              },
+    "Commands":  {
+                     "python":  "C:\\Program Files\\Python313\\python.exe",
+                     "py":  "C:\\Windows\\py.exe",
+                     "nvidia-smi":  "C:\\Windows\\system32\\nvidia-smi.exe"
+                 },
+    "PythonVersion":  "Python 3.13.13",
+    "ProgramFiles":  [
+                         "7-Zip",
+                         "ANSYS Inc",
+                         "CFturbo 2023.2.3",
+                         "CFturbo 2025.1.3",
+                         "CFturbo FEA 2024.1.0",
+                         "Common Files",
+                         "CrystalDiskMark9",
+                         "DIFX",
+                         "dotnet",
+                         "Google",
+                         "internet explorer",
+                         "Microsoft MPI",
+                         "MSBuild",
+                         "OpenSSH",
+                         "Python313",
+                         "Reference Assemblies",
+                         "Siemens",
+                         "Windows Defender",
+                         "Windows Defender Advanced Threat Protection",
+                         "Windows Mail",
+                         "Windows Media Player",
+                         "Windows Multimedia Platform",
+                         "windows nt",
+                         "Windows Photo Viewer",
+                         "Windows Portable Devices",
+                         "Windows Security",
+                         "WindowsPowerShell"
+                     ],
+    "ToolsDir":  [
+                     "gbt",
+                     "py_install",
+                     "ycruncher",
+                     "msmpisetup.exe"
+                 ],
+    "RootDirs":  [
+                     "$Recycle.Bin",
+                     "AMD",
+                     "ansys_projects",
+                     "CAESES_Migration",
+                     "CFD",
+                     "CFD_Transfers",
+                     "CFTurbo_RLM_Server",
+                     "Documents and Settings",
+                     "PerfLogs",
+                     "powerctl",
+                     "Program Files",
+                     "Program Files (x86)",
+                     "Program1",
+                     "ProgramData",
+                     "Recovery",
+                     "storage",
+                     "System Volume Information",
+                     "Tools",
+                     "Users",
+                     "Windows"
+                 ],
+    "AIHits":  [
+
+               ],
+    "Listening":  "22,135,139,445,1055,1084,2325,3389,4044,5054,5985,8680,43595,47001,49664,49665,49666,49667,49668,49669,49670,49673,49678",
+    "PowerctlWatchdog":  {
+                             "State":  3,
+                             "NoShutdownFlag":  true
+                         },
+    "WHEA7d":  0
+}
