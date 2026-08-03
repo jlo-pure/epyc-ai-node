@@ -1,3 +1,5 @@
 results/*.log
 *.gguf
 *.tmp
+__pycache__/
+*.pyc

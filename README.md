@@ -158,15 +158,72 @@ powershell -NoProfile -File C:\AI_projects\_tools\powerctl\tools\Ensure-NodeUp.p
 ```
 
 Idempotent, ~0.4 s when already up, so call it unconditionally at the start of any workflow.
-`-RequirePort 8080` also waits for the inference server. Cold wake is ~5–8 min. Readiness is
-judged on TCP 5985/22 — **never ping**, which is firewalled here and always fails.
+`-RequirePort 8080` also waits for the inference server. Readiness is judged on TCP 5985/22 —
+**never ping**, which is firewalled here and always fails.
 
 `ansys-prop-cfd`'s `AGENTS.md` has been updated with the same instruction, so that agent picks
 it up without anyone having to remember to tell it.
 
-Note this is a **manual-call** contract, not magic: a caller that skips it and dials
-10.55.0.3 directly will still just fail. There is no network-level trigger that wakes the box
-on an arbitrary inbound connection.
+**Measured cold-wake budget** (2026-08-03, from a real BMC power-off — not an estimate):
+
+| Milestone | Elapsed from power-on |
+|---|---|
+| BMC accepts power-on | ~2 s |
+| OS serviceable (WinRM/SSH answering) | **2 min 57 s** |
+| `llama-server` returning 200 | **5 min 47 s** |
+
+Budget against the second number if you need inference; the first is enough for file staging
+or a CFD solve launch. The earlier "~5–8 min" in these docs was a guess, and `Ensure-NodeUp`
+itself under-reported wake time until 2026-08-03 because it counted only its own sleeps and
+ignored the socket-timeout time each probe burns against a dead host.
+
+#### The hole this left, and the proxy that plugs it
+
+The above is a **manual-call** contract. Scripted callers were taught to honour it; OpenClaw
+was not, because it is a plain OpenAI-compatible HTTP client pointed at the node. With the
+node asleep its requests simply failed with a connection error and nothing woke anything —
+the gap sat exactly where the human sits.
+
+`tools\wake_proxy.py` (stdlib only) closes it. Run it on J_DESKTOP and point OpenClaw at
+`http://127.0.0.1:8081/v1`:
+
+```powershell
+python C:\AI_projects\epyc-ai-node\tools\wake_proxy.py
+```
+
+| Node state | Proxy behaviour |
+|---|---|
+| Serving | Transparent pass-through, streaming preserved |
+| Powered off | Starts `Ensure-NodeUp` in the background, returns `503 node_waking` **with an ETA** |
+| Booted, model still loading | Returns `503 model_loading` — and deliberately does *not* re-trigger a wake |
+
+It returns 503-and-retry rather than blocking, because no HTTP client waits ~6 minutes: the
+request would time out mid-wake and the user would see a generic failure while the node quietly
+finished booting. Failing fast with an honest message keeps the wake running in the background,
+so the next attempt succeeds. Concurrent requests against a sleeping node are collapsed to a
+single wake under a lock. `GET /_proxy/health` reports proxy liveness without touching the node,
+so "proxy dead" is distinguishable from "node asleep".
+
+**The proxy costs nothing measurable** (interleaved A/B, 3 rounds, 400-token generations):
+direct avg **8.67 tok/s** (range 8.31–9.00) vs proxy avg **8.72** (range 8.62–8.87) — **+0.5%**,
+ranges heavily overlapping, i.e. no resolvable difference. Expected: both paths cross the same
+1 GbE cluster link and the proxy adds only a loopback hop.
+
+⚠ **A single-shot comparison said the proxy cost 28%** (5.17 vs 7.17 tok/s) and it was entirely
+an artifact of 60-token generations — the same trap already documented below under measurement
+rules. Do not compare endpoints on short outputs. Note also that the 400-token figures are
+*higher* than every earlier single-shot number here (8.67 vs 7.17/8.42) for the same reason:
+fixed per-request cost stops dominating once the generation is long enough.
+
+Install it as a logon task so OpenClaw never finds a dead local port:
+
+```powershell
+powershell -NoProfile -File C:\AI_projects\epyc-ai-node\tools\Install-WakeProxy.ps1 -Install
+powershell -NoProfile -File C:\AI_projects\epyc-ai-node\tools\Install-WakeProxy.ps1 -Status
+```
+
+`-Status` checks the live `/_proxy/health` endpoint as well as the task state, because a task
+sitting at "Ready" can still have a dead process behind it.
 
 ### Still to do
 
