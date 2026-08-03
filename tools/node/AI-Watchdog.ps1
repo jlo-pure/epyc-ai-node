@@ -78,7 +78,11 @@ function Start-Server {
   # wants all 64 -- hence the split. NOTE the decode optimum is model-specific: the 120b peaks at
   # 16 threads (8.14 tok/s; 8 gives 7.95), whereas the 20b peaked at 8. Using 8 here was a
   # copy-across error from the 20b result. --metrics is required by the activity gate above.
-  $a = @('-m',$model,'-c','16384','--threads','16','--threads-batch','64',
+  # ctx 32768, not 16384: OpenClaw's system prompt + tool definitions alone are ~8.6k tokens, and
+  # it reserves maxTokens on top, so a 16k window overflowed before the user's message was even
+  # added. The model trains to 131072; the limit here is KV memory (~72 KB/token, and only ~6 GB
+  # free once the 120b is resident), so 32k is the safe step up.
+  $a = @('-m',$model,'-c','32768','--threads','16','--threads-batch','64',
          '--host','0.0.0.0','--port',$Port,'--metrics')
   Start-Process -FilePath (Join-Path $Root 'llamacpp\llama-server.exe') -ArgumentList $a `
     -RedirectStandardOutput (Join-Path $Root 'logs\server.out.log') `
