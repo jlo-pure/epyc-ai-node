@@ -73,12 +73,28 @@ foreach($m in $Modes){
 
 Write-Host "`n=== POWER MODE COMPARISON ===" -ForegroundColor Cyan
 $results | Format-Table -AutoSize
-$base = ($results | Where-Object {$_.Mode -eq 'Balanced'})
-if($base -and $base.DecodeTps){
-  foreach($r in ($results | Where-Object {$_.Mode -ne 'Balanced'})){
-    Write-Host ("{0,-16} decode {1,+6:P1} | prefill {2,+6:P1}  vs Balanced" -f $r.Mode,
-      ($r.DecodeTps/$base.DecodeTps - 1), ($r.PrefillTps/$base.PrefillTps - 1))
+# Average across repeats of the same mode -- a single pair of runs cannot separate a real
+# power-plan effect from run-to-run variance, which on this box is ~10% for decode.
+$byMode = $results | Group-Object Mode | ForEach-Object {
+  [pscustomobject]@{
+    Mode        = $_.Name
+    Runs        = $_.Count
+    DecodeMean  = [math]::Round(($_.Group.DecodeTps  | Measure-Object -Average).Average,2)
+    DecodeMin   = [math]::Round(($_.Group.DecodeTps  | Measure-Object -Minimum).Minimum,2)
+    DecodeMax   = [math]::Round(($_.Group.DecodeTps  | Measure-Object -Maximum).Maximum,2)
+    PrefillMean = [math]::Round(($_.Group.PrefillTps | Measure-Object -Average).Average,2)
   }
+}
+Write-Host "`n--- averaged by mode ---"
+$byMode | Format-Table -AutoSize
+$base = $byMode | Where-Object {$_.Mode -eq 'Balanced'}
+if($base -and $base.DecodeMean){
+  foreach($r in ($byMode | Where-Object {$_.Mode -ne 'Balanced'})){
+    $d = ($r.DecodeMean/$base.DecodeMean - 1) * 100
+    $p = ($r.PrefillMean/$base.PrefillMean - 1) * 100
+    Write-Host ("{0,-16} decode {1,6:N1}% | prefill {2,6:N1}%  vs Balanced" -f $r.Mode,$d,$p)
+  }
+  Write-Host "`nNOTE: treat differences smaller than the within-mode min/max spread as noise."
 }
 if($RestoreTo){
   Write-Host "`nrestoring power mode to $RestoreTo"

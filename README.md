@@ -84,6 +84,7 @@ weight per token — a dense 70B lands at 2–4 tok/s here. MoE reads only activ
 | `--cache-reuse` | **Unsupported** for gpt-oss-120b; logged as disabled at startup |
 | Qwen3-Next-80B-A3B | Slower on both axes (above) |
 | Multi-instance fan-out | Dead for the 120b — at ~115 GB resident, only one instance fits |
+| **High Performance power plan** | **8.6% slower** for decode than Balanced. Pinning 64 cores at 3500 MHz burns package power the 16 working cores want as boost headroom; it also ran hotter for less throughput. Prefill gains a marginal 1.2% (all 64 threads busy, nothing parked). **Stay on Balanced.** → [POWERMODE_FINDINGS](results/POWERMODE_FINDINGS.md) |
 
 **Still untested and plausibly worthwhile:** n-gram speculation (`--spec-type
 ngram-cache`) — *not* refuted by the EAGLE3 result, because n-gram drafts are free to
@@ -156,3 +157,7 @@ sensors are unreadable — no load runs blind.
 - **Mirrors vary wildly.** The official Qwen HF repo served at 3 MiB/s (8-hour ETA);
   bartowski served the same quant at 41–86 MiB/s. Probe with a ranged read before
   committing to a large download.
+- **Single-pair A/B is worthless here.** Decode run-to-run variance is ~10%, driven by
+  page-cache state and thermal drift. A one-run-each comparison produced a confident
+  "+12% for High Performance" that turned out to be **−8.6%** once interleaved and
+  repeated. Interleave configurations and repeat, or don't make the claim.
