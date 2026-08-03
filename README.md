@@ -67,14 +67,33 @@ physically removed. CPU-only.
 - **Explicit go before every load run.**
 - **CFD wins.** The inference server must yield when a solver starts.
 
-## Measured, on gpt-oss-20b
+## Measured
 
-| | Rate | Best thread count |
+| | gpt-oss-20b | **gpt-oss-120b** (the target) |
 |---|---|---|
-| Decode (tg128) | **14.6 tok/s** | **8** — exactly one NUMA node |
-| Prefill (pp512) | **151 tok/s** | **64** |
-| Cold 8k context | 50 s to first token | 64 |
-| Cold 16k context | 117 s to first token | 64 |
+| Decode | **14.6 tok/s** (8 threads) | **8.1 tok/s** (16 threads) |
+| Prefill @512 | 151 tok/s | 65.6 tok/s |
+| Prefill @8k | 163.6 tok/s → 50 s to first token | 103.9 tok/s → **79 s** |
+| Prefill @16k | 139.6 tok/s → 117 s | — |
+| Memory (repacked) | ~22 GB | **~115 GB of 128** |
+| Fits the 16 GB RTX 4080 SUPER? | **yes** | no |
+
+Details: [gpt-oss-120b](results/GPTOSS120B_FINDINGS.md) · [gpt-oss-20b](results/LLAMABENCH_FINDINGS.md)
+
+**The 120b is the only one worth running here.** It's ~55% the speed of the 20b for a
+much stronger model — and the 20b fits the AI PC's GPU, where it runs several times
+faster than either number above. That was the project's premise and the numbers hold it up.
+
+**Prefill was the feared dealbreaker and it isn't one.** I expected MoE prefill to
+degenerate toward dense-117B cost, since batched prefill routes tokens across most
+experts. It didn't: the 120b is only 1.6× slower than the 20b at 8k despite 5.6× the
+parameters. An 8k cold context costs ~79 s, and `--cache-reuse` means that's a
+cold-start cost, not a per-turn one.
+
+⚠ **Memory is the real constraint.** llama.cpp repacks weights into an AVX2 layout by
+default, creating a second copy alongside the mmap — so the 120b occupies ~115 GB of
+128 GB, leaving ~6 GB of headroom. `--no-repack` roughly halves it; the throughput cost
+is being measured.
 
 **Prefill and decode want opposite thread counts**, so the server must set them
 separately — this is the single highest-value tuning knob and it is free:
