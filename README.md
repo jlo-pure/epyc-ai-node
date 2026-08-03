@@ -78,7 +78,13 @@ physically removed. CPU-only.
 | Memory (repacked) | ~22 GB | **~115 GB of 128** |
 | Fits the 16 GB RTX 4080 SUPER? | **yes** | no |
 
-Details: [gpt-oss-120b](results/GPTOSS120B_FINDINGS.md) · [gpt-oss-20b](results/LLAMABENCH_FINDINGS.md)
+Details: [gpt-oss-120b](results/GPTOSS120B_FINDINGS.md) · [gpt-oss-20b](results/LLAMABENCH_FINDINGS.md) ·
+[speculative decoding](results/SPECULATIVE_FINDINGS.md)
+
+**Speculative decoding (EAGLE3) was tested and it makes things worse** — −29% at n-max=3,
+−46% at n-max=6, despite healthy draft acceptance (~0.48). Speculation wins when you are
+bandwidth-starved but *compute-rich*; Zen2 with no AVX-512/VNNI/AMX is starved on both, so
+batched verification costs real time instead of riding along free. Don't use it here.
 
 **The 120b is the only one worth running here.** It's ~55% the speed of the 20b for a
 much stronger model — and the 20b fits the AI PC's GPU, where it runs several times
@@ -90,10 +96,12 @@ experts. It didn't: the 120b is only 1.6× slower than the 20b at 8k despite 5.6
 parameters. An 8k cold context costs ~79 s, and `--cache-reuse` means that's a
 cold-start cost, not a per-turn one.
 
-⚠ **Memory is the real constraint.** llama.cpp repacks weights into an AVX2 layout by
-default, creating a second copy alongside the mmap — so the 120b occupies ~115 GB of
-128 GB, leaving ~6 GB of headroom. `--no-repack` roughly halves it; the throughput cost
-is being measured.
+⚠ **Memory is the real constraint.** Under sustained load the 120b occupies **~115 GB of
+128 GB** — confirmed twice, with only ~6 GB spare. No room for a second instance or a
+much larger context. The *cause* is unexplained: that's nearly double the 59 GB model and
+KV cache accounts for only ~600 MB. My repack hypothesis was tested and **refuted**
+(`--no-repack` changed neither speed nor residency — MXFP4 tensors appear not to be
+repackable).
 
 **Prefill and decode want opposite thread counts**, so the server must set them
 separately — this is the single highest-value tuning knob and it is free:
