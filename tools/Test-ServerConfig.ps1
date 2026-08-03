@@ -16,7 +16,13 @@ param(
   [int]$BatchThreads = 64,
   [int]$Port       = 8080,
   [switch]$NoRepack,
-  [int]$GenTokens  = 96
+  [int]$GenTokens  = 96,
+  # Speculative decoding. On a bandwidth-bound CPU this is worth more than on a GPU: decode cost is
+  # dominated by streaming the weights once per forward pass, and speculation verifies several
+  # drafted tokens in ONE pass, so accepted tokens are close to free.
+  [string]$DraftModel = '',
+  [string]$SpecType   = 'draft-eagle3',
+  [int]$DraftMax      = 0        # 0 = leave at llama.cpp's default (3)
 )
 
 $ErrorActionPreference='Stop'
@@ -27,6 +33,7 @@ if(-not (Test-Path $secretsFile)){ Write-Error "Credentials file not found: $sec
 $cred = New-Object System.Management.Automation.PSCredential($HostUser,(ConvertTo-SecureString $HostPass -AsPlainText -Force))
 
 $repackLabel = if($NoRepack){ 'NO-repack' } else { 'repack (default)' }
+if($DraftModel){ $repackLabel += " + $SpecType" }
 Write-Host "=== llama-server test: $repackLabel, ctx $Ctx, -t $Threads -tb $BatchThreads ===" -ForegroundColor Cyan
 
 $s = New-PSSession -ComputerName $HOSTIP -Credential $cred -Authentication Negotiate
@@ -37,10 +44,14 @@ try {
     Start-Sleep 2
   }
 
-  Invoke-Command -Session $s -ArgumentList $Model,$Ctx,$Threads,$BatchThreads,$Port,[bool]$NoRepack -ScriptBlock {
-    param($m,$ctx,$t,$tb,$port,$nr)
+  Invoke-Command -Session $s -ArgumentList $Model,$Ctx,$Threads,$BatchThreads,$Port,[bool]$NoRepack,$DraftModel,$SpecType,$DraftMax -ScriptBlock {
+    param($m,$ctx,$t,$tb,$port,$nr,$dm,$st,$dmax)
     $a = @('-m',$m,'-c',$ctx,'-t',$t,'-tb',$tb,'--host','0.0.0.0','--port',$port,'--cache-reuse','256')
     if($nr){ $a += '--no-repack' }
+    if($dm){
+      $a += @('--spec-draft-model',$dm,'--spec-type',$st)
+      if($dmax -gt 0){ $a += @('--spec-draft-n-max',$dmax) }
+    }
     # Detached, with its own log, so it outlives this WinRM session.
     Start-Process -FilePath 'C:\AI\llamacpp\llama-server.exe' -ArgumentList $a `
       -RedirectStandardOutput 'C:\AI\logs\server.out.log' -RedirectStandardError 'C:\AI\logs\server.err.log' `
@@ -63,6 +74,17 @@ try {
     Invoke-Command -Session $s -ScriptBlock { Get-Content 'C:\AI\logs\server.err.log' -Tail 25 }
     return
   }
+
+  # WARMUP -- essential, not optional. With mmap the weights are faulted in lazily, so the first
+  # generation is really measuring NVMe read speed, not inference. An unwarmed --no-repack run
+  # measured 2.80 tok/s purely because it was paging in ~60 GB while generating.
+  Write-Host '  warmup (faulting weights into page cache) ...' -NoNewline
+  $warm = @{ model='local'; stream=$false; max_tokens=16; temperature=0
+             messages=@(@{role='user'; content='Say hello.'}) } | ConvertTo-Json -Depth 5
+  $wsw=[Diagnostics.Stopwatch]::StartNew()
+  try { $null = Invoke-RestMethod "http://${HOSTIP}:$Port/v1/chat/completions" -Method Post -Body $warm -ContentType 'application/json' -TimeoutSec 900 } catch { }
+  $wsw.Stop()
+  Write-Host (" {0:N0} s" -f $wsw.Elapsed.TotalSeconds)
 
   $mem = Invoke-Command -Session $s -ScriptBlock {
     $p = Get-Process llama-server -ErrorAction SilentlyContinue
