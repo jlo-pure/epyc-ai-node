@@ -147,6 +147,27 @@ Deploy-AiServer.ps1 -Disable   # stop the server and keep it off
 Deploy-AiServer.ps1 -Remove    # uninstall
 ```
 
+### Waking the node — every caller, not just this project
+
+The node now powers itself off when idle, which means **anything** that uses it can find it
+gone: this project, the `ansys-prop-cfd` agent, a manual file copy. The wake step therefore
+lives in shared infrastructure rather than here:
+
+```powershell
+powershell -NoProfile -File C:\AI_projects\_tools\powerctl\tools\Ensure-NodeUp.ps1 -Node epyc-dual-7f52
+```
+
+Idempotent, ~0.4 s when already up, so call it unconditionally at the start of any workflow.
+`-RequirePort 8080` also waits for the inference server. Cold wake is ~5–8 min. Readiness is
+judged on TCP 5985/22 — **never ping**, which is firewalled here and always fails.
+
+`ansys-prop-cfd`'s `AGENTS.md` has been updated with the same instruction, so that agent picks
+it up without anyone having to remember to tell it.
+
+Note this is a **manual-call** contract, not magic: a caller that skips it and dials
+10.55.0.3 directly will still just fail. There is no network-level trigger that wakes the box
+on an arbitrary inbound connection.
+
 ### Still to do
 
 **Remove the stale manual `NO_SHUTDOWN.flag`.** There is a pre-existing empty (manual) pin
