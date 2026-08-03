@@ -101,10 +101,18 @@ weight per token — a dense 70B lands at 2–4 tok/s here. MoE reads only activ
 | Multi-instance fan-out | Dead for the 120b — at ~115 GB resident, only one instance fits |
 | **High Performance power plan** | **8.6% slower** for decode than Balanced. Pinning 64 cores at 3500 MHz burns package power the 16 working cores want as boost headroom; it also ran hotter for less throughput. Prefill gains a marginal 1.2% (all 64 threads busy, nothing parked). **Stay on Balanced.** → [POWERMODE_FINDINGS](results/POWERMODE_FINDINGS.md) |
 
-**Still untested and plausibly worthwhile:** n-gram speculation (`--spec-type
-ngram-cache`) — *not* refuted by the EAGLE3 result, because n-gram drafts are free to
-produce, so only verification cost applies; KV cache quantisation (`-ctk q8_0 -ctv q8_0`);
-a `-ub` sweep for prefill.
+| **N-gram speculation** (`--spec-type ngram-cache`) | **15–32% slower.** Tested because n-gram drafts are free to *produce*, unlike EAGLE3's. That reasoning was incomplete — the **verification cost alone** is enough to lose. |
+| KV cache quantisation (`-ctk`/`-ctv q8_0`) | **No speed effect.** An apparent +5–7% was a first-position warmup artifact; reversing the test order flattened it. |
+| `-ub` sweep (256 → 2048) | **No effect**, all inside error bars. Keep the default 512. |
+
+→ [TUNING_FINDINGS](results/TUNING_FINDINGS.md)
+
+**The generalisation, now tested three ways:** *any* technique that trades extra compute
+for fewer memory passes loses on this box, because it is compute-starved **as well as**
+bandwidth-starved (no AVX-512/VNNI/AMX). On a GPU — bandwidth-bound with idle tensor
+cores — the same techniques win. **Do not port GPU inference folklore to this node.**
+The gains here came from fundamentals: the decode/prefill thread split (+63%) and
+NUMA-aware placement (~3×).
 
 ---
 
