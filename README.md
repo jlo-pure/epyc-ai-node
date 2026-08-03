@@ -164,8 +164,15 @@ session also keeps the node awake via `respect_sessions`, so it won't vanish und
 sustained load (a short 96-token run only reaches 34 GB, because MoE routing hasn't
 touched most experts yet). KV cache at ctx 8192 accounts for only ~600 MB. My hypothesis
 that llama.cpp's weight repacking made a second copy was **tested and refuted**. The
-excess remains unaccounted for. Operationally it doesn't block anything — it fits, with
-~6 GB spare — but it forecloses a second instance or a much larger context.
+excess remains unaccounted for. Operationally it doesn't block anything — it fits — but
+it forecloses a second instance or a much larger context.
+
+**It has a measurable consequence.** The node's pagefile grew from 19 GB to **57.6 GB**,
+with peak usage matching, i.e. Windows expanded and heavily used swap to absorb the
+pressure. That is the physical manifestation of running a ~115 GB working set on a 128 GB
+machine. Disk is still comfortable (~114 GB free) and Windows is managing it correctly, so
+no action is needed — but it confirms this model sits at the edge of what this box holds,
+and is a reason to be sceptical of pushing context much beyond the current 32k.
 
 ---
 
