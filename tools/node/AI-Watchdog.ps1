@@ -1,0 +1,168 @@
+# AI-Watchdog.ps1 — runs ON the node (SYSTEM scheduled task, every 2 min).
+#
+# Solves the two things that stop the inference server being safe to leave running:
+#
+#   1. CFD MUST WIN. A solver and llama-server contend for the SAME memory bandwidth, and the
+#      120b holds ~115 GB of 128 GB. Co-residency does not just slow the solve, it can starve it
+#      of RAM outright. So: solver appears -> stop llama-server immediately; solver gone for
+#      CooldownMinutes -> bring it back.
+#
+#   2. powerctl MUST STILL BE ABLE TO POWER THE NODE DOWN. powerctl's Watch-Idle treats the node
+#      as BUSY if `NO_SHUTDOWN.flag` exists. A loaded-but-waiting llama-server looks idle to it
+#      (near-0% CPU), so without help the node would power off mid-session. But simply adding
+#      llama-server to solver_processes would pin the node awake forever and defeat idle power
+#      management entirely. Instead this gates on RECENT REQUEST ACTIVITY: flag on while the model
+#      is actually being used, flag off after IdleGraceMinutes of no requests, letting powerctl do
+#      its normal thing overnight.
+#
+# The flag we write is stamped 'auto:llm' so we never clobber a MANUAL pin the user set by hand.
+#
+# Server start is gated on C:\AI\AI_ENABLED.flag. Deliberately opt-in: the node may be woken for
+# CFD, and auto-loading a 115 GB model on every boot could starve a solve before the 2-minute
+# yield check ever fires.
+
+param(
+  [string]$Root             = 'C:\AI',
+  [string]$PowerctlRoot     = 'C:\powerctl',
+  [int]$IdleGraceMinutes    = 20,   # keep the node pinned this long after the last request
+  [int]$CooldownMinutes     = 5,    # wait this long after a solver exits before restarting
+  [int]$Port                = 8080
+)
+
+$ErrorActionPreference = 'Continue'
+$stateFile = Join-Path $Root 'watchdog-state.json'
+$logFile   = Join-Path $Root 'logs\watchdog.log'
+$enableFlg = Join-Path $Root 'AI_ENABLED.flag'
+$pinFlag   = Join-Path $PowerctlRoot 'NO_SHUTDOWN.flag'
+$PIN_STAMP = 'auto:llm'
+
+# Same list powerctl uses for this node.
+$SOLVERS = @('fluent','fl_mpi','fl_process','cfx5solve','ansyswbu','starccm+','starccmw')
+
+New-Item -ItemType Directory -Force (Join-Path $Root 'logs') | Out-Null
+function Log($m){
+  $line = "{0}  {1}" -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'), $m
+  Add-Content -LiteralPath $logFile -Value $line
+}
+
+function Read-State {
+  if(Test-Path -LiteralPath $stateFile){
+    try { return Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { }
+  }
+  [pscustomobject]@{ LastTokens = -1; LastActivityUtc = $null; SolverSeenUtc = $null; Yielded = $false }
+}
+function Write-State($s){ $s | ConvertTo-Json | Set-Content -LiteralPath $stateFile -Encoding utf8 }
+
+function Get-ServerProc { Get-Process llama-server -ErrorAction SilentlyContinue }
+
+function Get-TokenCounter {
+  # llama-server exposes Prometheus counters at /metrics (requires --metrics at launch).
+  # Returns $null when unavailable so the caller can degrade safely rather than guess.
+  try {
+    $m = Invoke-RestMethod "http://127.0.0.1:$Port/metrics" -TimeoutSec 5 -ErrorAction Stop
+    $total = 0; $found = $false
+    foreach($line in ($m -split "`n")){
+      if($line -match '^llamacpp:(prompt_tokens_total|tokens_predicted_total)\s+([0-9.]+)'){
+        $total += [double]$Matches[2]; $found = $true
+      }
+    }
+    if($found){ return $total }
+  } catch { }
+  return $null
+}
+
+function Start-Server {
+  $model = Join-Path $Root 'models\gpt-oss-120b-MXFP4.gguf'
+  if(-not (Test-Path -LiteralPath $model)){ Log "CANNOT START: model missing at $model"; return }
+  # Config from the benchmarks. Decode is memory-bound and peaks LOW, prefill is compute-bound and
+  # wants all 64 -- hence the split. NOTE the decode optimum is model-specific: the 120b peaks at
+  # 16 threads (8.14 tok/s; 8 gives 7.95), whereas the 20b peaked at 8. Using 8 here was a
+  # copy-across error from the 20b result. --metrics is required by the activity gate above.
+  $a = @('-m',$model,'-c','16384','--threads','16','--threads-batch','64',
+         '--host','0.0.0.0','--port',$Port,'--metrics')
+  Start-Process -FilePath (Join-Path $Root 'llamacpp\llama-server.exe') -ArgumentList $a `
+    -RedirectStandardOutput (Join-Path $Root 'logs\server.out.log') `
+    -RedirectStandardError  (Join-Path $Root 'logs\server.err.log') -WindowStyle Hidden
+  Log "STARTED llama-server (-t 8 -tb 64, ctx 16384, port $Port)"
+}
+
+function Stop-Server($why){
+  $p = Get-ServerProc
+  if($p){ $p | Stop-Process -Force; Log "STOPPED llama-server -- $why" }
+}
+
+function Set-Pin {
+  if(Test-Path -LiteralPath $pinFlag){
+    $c = (Get-Content -LiteralPath $pinFlag -Raw -ErrorAction SilentlyContinue)
+    if($c -notmatch [regex]::Escape($PIN_STAMP)){ return }   # manual pin -- leave it alone
+  } else {
+    Set-Content -LiteralPath $pinFlag -Value $PIN_STAMP -Encoding ascii
+    Log "PIN set (recent LLM activity) -- node held awake"
+  }
+}
+function Clear-Pin {
+  if(-not (Test-Path -LiteralPath $pinFlag)){ return }
+  $c = (Get-Content -LiteralPath $pinFlag -Raw -ErrorAction SilentlyContinue)
+  if($c -match [regex]::Escape($PIN_STAMP)){
+    Remove-Item -LiteralPath $pinFlag -Force
+    Log "PIN cleared (no LLM activity for ${IdleGraceMinutes}m) -- powerctl may power down"
+  }
+  # A manual pin is left in place deliberately.
+}
+
+# ---------------- main ----------------
+$now   = (Get-Date).ToUniversalTime()
+$state = Read-State
+$running = [bool](Get-ServerProc)
+
+# --- 1. CFD priority -------------------------------------------------------
+$solverHit = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $SOLVERS -contains $_.ProcessName })
+if($solverHit.Count -gt 0){
+  $names = ($solverHit | Select-Object -ExpandProperty ProcessName -Unique) -join ','
+  $state.SolverSeenUtc = $now.ToString('o')
+  if($running){ Stop-Server "CFD solver running ($names) -- yielding memory and bandwidth"; $running = $false }
+  $state.Yielded = $true
+  Clear-Pin                      # the solver itself keeps powerctl busy; we must not double-pin
+  Write-State $state
+  Log "YIELDED to solver ($names)"
+  return
+}
+
+# --- 2. restart after the solver has been gone a while ---------------------
+$canStart = Test-Path -LiteralPath $enableFlg
+if($state.Yielded){
+  $seen = if($state.SolverSeenUtc){ [datetime]::Parse($state.SolverSeenUtc).ToUniversalTime() } else { $now.AddYears(-1) }
+  if(($now - $seen).TotalMinutes -lt $CooldownMinutes){
+    Log ("waiting out solver cooldown ({0:N1}m / {1}m)" -f ($now-$seen).TotalMinutes,$CooldownMinutes)
+    Write-State $state; return
+  }
+  $state.Yielded = $false
+  Log "solver gone > ${CooldownMinutes}m -- clear to resume"
+}
+
+if(-not $running -and $canStart){ Start-Server; Write-State $state; return }
+if(-not $running){ Log 'llama-server not running (AI_ENABLED.flag absent -- AI disabled)'; Write-State $state; return }
+
+# --- 3. activity-gated power pin -------------------------------------------
+$tok = Get-TokenCounter
+if($null -eq $tok){
+  # Metrics unreachable: server may still be loading. Do NOT pin -- failing open here would hold
+  # the node awake indefinitely on a broken server, which is the worse failure.
+  Log 'metrics unavailable (server loading or --metrics missing) -- not pinning'
+  Write-State $state; return
+}
+if($state.LastTokens -lt 0){ $state.LastTokens = $tok }
+if($tok -gt $state.LastTokens){
+  $state.LastActivityUtc = $now.ToString('o')
+  $state.LastTokens = $tok
+}
+$last = if($state.LastActivityUtc){ [datetime]::Parse($state.LastActivityUtc).ToUniversalTime() } else { $null }
+if($last -and ($now - $last).TotalMinutes -lt $IdleGraceMinutes){
+  Set-Pin
+  Log ("active {0:N1}m ago (tokens={1}) -- pinned" -f ($now-$last).TotalMinutes,$tok)
+} else {
+  Clear-Pin
+  $ago = if($last){ "{0:N0}m" -f ($now-$last).TotalMinutes } else { 'never' }
+  Log "idle (last activity $ago, tokens=$tok) -- not pinned"
+}
+Write-State $state

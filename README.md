@@ -14,15 +14,30 @@ remain before this can run unattended.
 **Run `gpt-oss-120b` with this command. Nothing else tested beat it.**
 
 ```bash
-llama-server -m C:\AI\models\gpt-oss-120b-MXFP4.gguf --threads 8 --threads-batch 64 --host 0.0.0.0 --port 8080
+llama-server -m C:\AI\models\gpt-oss-120b-MXFP4.gguf -c 16384 --threads 16 --threads-batch 64 --metrics --host 0.0.0.0 --port 8080
 ```
 
-Expect **~8 tok/s** generation and **~79 s** to first token on a cold 8k context.
-That's comfortable reading pace — good for drafting, analysis and review; weak for
-interactive chat; poor for tight agentic loops where every tool call re-runs prefill.
+**Verified end-to-end: 8.42 tok/s** over the HTTP API (7.93 / 8.58 / 8.76 across three
+warm runs), and **~79 s** to first token on a cold 8k context. Comfortable reading pace —
+good for drafting, analysis and review; weak for interactive chat; poor for tight agentic
+loops where every tool call re-runs prefill.
+
+⚠ **`--threads 16`, not 8.** The decode optimum is *model-specific*: the 120b peaks at 16,
+the 20b at 8. Deploying with 8 by mistake cost **63%** (5.2 vs 8.4 tok/s measured over the
+API). Don't carry a thread count across models.
+
+**This is deployed and self-managing** — see [Deployment](#deployment) below. It's currently
+running; `Deploy-AiServer.ps1 -Status` shows state.
 
 OpenClaw runs on J_DESKTOP and points straight at `http://10.55.0.3:8080/v1`.
 No proxy or bridging needed, so the air gap is untouched.
+
+### One integration detail for OpenClaw
+
+gpt-oss emits reasoning into a **separate `reasoning_content` field**, and those tokens
+count against `max_tokens`. A request capped at 24 tokens returned an **empty `content`**
+because reasoning consumed the whole budget. Give it generous `max_tokens`, and read
+`reasoning_content` separately if you want the chain of thought.
 
 ---
 
@@ -93,15 +108,45 @@ a `-ub` sweep for prefill.
 
 ---
 
-## Open problems before unattended use
+## Deployment
 
-1. **`powerctl` will switch the node off underneath the server.** `powerctl-WatchIdle`
-   powers it down after ~10 min idle, and a loaded-but-waiting `llama-server` looks idle.
-   `C:\powerctl\NO_SHUTDOWN.flag` currently pins it awake — a manual override, not a fix.
-   Proper fix: add `llama-server` to that node's `solver_processes`, or better, gate on
-   recent request activity so it still powers down overnight.
-2. **CFD must win.** Solver and inference contend for the *same* memory bandwidth, so
-   co-residency degrades both. Needs a yield-on-solver watchdog, not just process priority.
+`AI-Watchdog.ps1` runs on the node as a SYSTEM scheduled task (every 2 min + at startup),
+installed via `tools\Deploy-AiServer.ps1`. It solves the two things that made this unsafe
+to leave running:
+
+**1. CFD wins, automatically.** A solver and the LLM contend for the same memory bandwidth,
+and the 120b holds ~115 GB of 128 GB — co-residency can starve a solve of RAM outright.
+The watchdog stops `llama-server` the moment any of `fluent`, `fl_mpi`, `fl_process`,
+`cfx5solve`, `ansyswbu`, `starccm+`, `starccmw` appears, and restarts it 5 min after the
+solver exits. **Tested with a fake `fluent.exe`: yielded in seconds, restarted cleanly.**
+
+**2. The node can still power itself down.** powerctl treats the node as busy while
+`NO_SHUTDOWN.flag` exists. Simply adding `llama-server` to `solver_processes` would pin it
+awake forever and defeat idle power management. Instead the watchdog gates on **recent
+request activity** (via llama-server's `/metrics` token counters): pin on while the model
+is being used, pin off after 20 min of no requests, so the node still sleeps overnight.
+The flag it writes is stamped `auto:llm`, so it never clobbers a manual pin.
+
+Server start is gated on `C:\AI\AI_ENABLED.flag` — **opt-in by design**, because the node
+may be woken for CFD and auto-loading a 115 GB model on every boot could starve a solve
+before the 2-minute yield check fires.
+
+```bash
+Deploy-AiServer.ps1            # install / update the watchdog
+Deploy-AiServer.ps1 -Enable    # allow the server to run
+Deploy-AiServer.ps1 -Status    # task state, server state, power pin, recent log
+Deploy-AiServer.ps1 -Disable   # stop the server and keep it off
+Deploy-AiServer.ps1 -Remove    # uninstall
+```
+
+### Still to do
+
+**Remove the stale manual `NO_SHUTDOWN.flag`.** There is a pre-existing empty (manual) pin
+on the node from earlier work. While it exists, powerctl will never power the node down and
+the activity-gating above is inert. Deleting `C:\powerctl\NO_SHUTDOWN.flag` hands control to
+the watchdog. Left in place deliberately — it changes the machine from "always on" to
+"sleeps when unused", which is a behaviour change worth making knowingly. (An active RDP
+session also keeps the node awake via `respect_sessions`, so it won't vanish under you.)
 
 ---
 
