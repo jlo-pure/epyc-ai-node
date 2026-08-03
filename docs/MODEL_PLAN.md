@@ -1,138 +1,93 @@
-# What to run on DUALEPYC, and what to expect
+# What to run on DUALEPYC — plan and measured results
 
-## The one thing that decides everything: MoE, not dense
+> Superseded the original estimate-based plan. Everything below marked **measured** is
+> from a real run on the node; see `results/` for the raw logs.
 
-CPU decode is **memory-bandwidth-bound**. Tokens per second is approximately:
+## The rule that governs everything
 
+CPU decode is **memory-bandwidth-bound**: `tok/s ≈ effective bandwidth / bytes read per
+token`. For a **dense** model that is the whole model; for **MoE** it is only the active
+experts. On this box that is the difference between 2 tok/s and 14 tok/s, so **MoE only**.
+
+Measured bandwidth: **61.5 GB/s** (and only with explicit NUMA placement — default
+allocation collapses to ~20 GB/s). See [BANDWIDTH_FINDINGS](../results/BANDWIDTH_FINDINGS.md).
+
+Second rule: this box is only worth using for models that **don't fit the AI PC's 16 GB
+RTX 4080 SUPER**, which is several times faster on anything that does.
+
+## Measured
+
+| Model | Active | Decode | Prefill @8k | Working set | Verdict |
+|---|---|---|---|---|---|
+| gpt-oss-20b | 3.6 B | 14.6 tok/s | 163.6 tok/s (50 s) | ~34 GB | fits the 4080 — run it there instead |
+| **gpt-oss-120b** | 5.1 B | **8.1 tok/s** | **103.9 tok/s (79 s)** | **~115 GB** | current best for this node |
+| Qwen3-Next-80B-A3B | 3.0 B | *testing* | *testing* | *testing* | see below |
+
+Thread counts differ by phase and this is the highest-value free tuning available:
+**decode peaks low** (8 threads for the 20b — exactly one NUMA node; 16 for the 120b),
+**prefill wants all 64**. `llama-server` takes them separately:
+
+```bash
+llama-server -m <model> --threads 16 --threads-batch 64 --host 0.0.0.0 --port 8080
 ```
-tok/s  ≈  effective_memory_bandwidth  /  bytes_read_per_token
-```
 
-For a **dense** model, `bytes_read_per_token` = the whole model. For a **Mixture-of-
-Experts** model, it is only the *active* experts — typically 5–15% of the weights.
-On a 128 GB / ~150 GB/s box with no GPU, that difference is the difference between
-2 tok/s and 30 tok/s.
+## Settings: tested and rejected
 
-**So: MoE models only, for anything interactive.** Dense 70B is a batch-job curiosity
-here, not a chat model.
+- **EAGLE3 speculative decoding — 29–46% SLOWER.** Speculation needs spare compute to
+  make batched verification cheap; Zen2 has no AVX-512/VNNI/AMX and is starved on both
+  bandwidth *and* compute. Deeper drafting made it monotonically worse, which is the
+  proof. Acceptance itself was healthy (~0.48). See
+  [SPECULATIVE_FINDINGS](../results/SPECULATIVE_FINDINGS.md).
+- **`--numa distribute` — inert on Windows.** Linux-only code path.
+- **`--repack` / `--no-repack` — no effect either way.** MXFP4 tensors appear not to be
+  repackable. (This refuted my hypothesis for the 115 GB working set, which remains
+  unexplained.)
+- **`--cache-reuse` — unsupported for gpt-oss-120b**, logged as disabled at startup.
 
-## The other thing: this box is not the fastest option for small models
+## Settings still untested
 
-The AI PC already has an **RTX 4080 SUPER (16 GB)**. Anything that fits in ~15 GB of
-VRAM will run several times faster there than on the EPYC. The EPYC's unique value is
-**models too large for 16 GB of VRAM** — that is the whole point of pointing OpenClaw
-at it.
+- **N-gram speculation** (`--spec-type ngram-cache` / `ngram-simple`). Not ruled out by
+  the EAGLE3 result: n-gram drafts are free to *produce*, so only the verification cost
+  applies. Expect a small effect, workload-dependent — good on code edits where output
+  echoes input, useless on prose.
+- **KV cache quantization** (`-ctk q8_0 -ctv q8_0`) — halves KV memory, matters most
+  wherever headroom is thin.
+- **`-ub` / `-b` sweep** — CPU prefill is often sensitive to ubatch; cheap to test.
+- **CPU pinning** (`-C` / `--cpu-strict`) — worth ~12% on the 20b decode.
 
-Concretely: don't move your 8B/14B/30B-class work to the EPYC. Move the **100B+ MoE**
-work there, which the 4080 simply cannot hold.
+## Qwen3-Next-80B-A3B — in progress
 
-## Shortlist
+**Why it's the best remaining lever.** 3.0 B active vs the 120b's 5.1 B. Interpolating
+from the two measured points (3.6 B → 14.6 tok/s, 5.1 B → 8.14 tok/s) predicts roughly
+**12–16 tok/s**, about 2× the 120b.
 
-Sizes are approximate GGUF/MXFP4 on-disk. Throughput is **estimated** from the
-bandwidth model above, now anchored on the **measured 61.5 GB/s floor** (2026-08-02,
-see [../results/BANDWIDTH_FINDINGS.md](../results/BANDWIDTH_FINDINGS.md)) with ~100 GB/s
-as the optimistic case for tuned AVX2 kernels. The bandwidth is real; the **token rates
-below are still derived, not observed** — they need `llama-bench` to confirm.
+**Memory may matter more than speed.** Q4_K_M is ~48 GB; applying the ~1.96× inflation
+actually observed on the 120b (59 GB file → 115.6 GB resident) lands near **~90 GB**,
+leaving 35–40 GB free instead of 6 GB. That would finally permit a much larger context,
+or a real test of the two-instance-per-socket idea. Its **hybrid attention** (Gated
+DeltaNet linear attention with periodic full attention) also means KV grows far more
+slowly with context.
 
-### Tier 1 — the flagship for this box
+**The risk is that same hybrid architecture.** llama.cpp's linear-attention CPU kernels
+are newer and less exercised — exactly where this box is weakest. Support is confirmed
+present (`qwen3next` arch and `ggml_gated_delta_net` are both in the binaries), but
+*present* is not *well-vectorized for AVX2*. If that path falls back to scalar it could
+land well under prediction. There is no cheap probe — the family is 80B-A3B only — so
+it's a 48 GB download to find out.
 
-| Model | Total / active | Quant | Size | Est. decode | Notes |
-|---|---|---|---|---|---|
-| **gpt-oss-120b** | 117B / 5.1B | MXFP4 (native) | **~63 GB** | **~15–25 tok/s** | Ships natively at 4-bit; fits 128 GB with room for KV cache. Strong reasoning + tool use. **Primary candidate.** |
+**Instruct, not Thinking.** At ~12 tok/s a model emitting 2000 reasoning tokens costs
+~3 minutes before the first word of the actual answer. Reasoning tokens are far more
+expensive here than on a GPU.
 
-This is the model that justifies the project. It cannot run on the 4080, it fits here
-comfortably, and only ~5B params are active per token so it stays interactive.
+**This only measures speed.** gpt-oss-120b is notably strong at agentic tool-calling,
+which is what OpenClaw leans on hardest. Keep both on disk and compare on real tasks
+rather than assuming the faster model wins.
 
-### Tier 2 — fast daily driver / fallback
+## Not worth trying
 
-| Model | Total / active | Quant | Size | Est. decode | Notes |
-|---|---|---|---|---|---|
-| **Qwen3-30B-A3B** (or **Qwen3-Coder-30B-A3B**) | 30B / 3.3B | Q4_K_M | ~18 GB | **~20–40 tok/s** | Fastest good option. But it also fits the 4080 — use as a *speed baseline*, not the target. |
-| **gpt-oss-20b** | 21B / 3.6B | MXFP4 | ~12 GB | **~25–45 tok/s** | Smallest sane MoE; good for smoke-testing the whole pipeline first. |
-
-### Tier 3 — stretch, only if Tier 1 goes well
-
-| Model | Total / active | Quant | Size | Est. decode | Notes |
-|---|---|---|---|---|---|
-| **Qwen3-235B-A22B** | 235B / 22B | Q3_K_M | ~100–110 GB | **~8–12 tok/s** | Fits, but *barely* — leaves ~20 GB for KV + OS. 22B active makes it 4× slower per token than gpt-oss-120b. High risk, try last. |
-| **Llama-4-Scout** | 109B / 17B | Q4_K_M | ~60 GB | **~8–14 tok/s** | Fits fine; 17B active is the cost. Alternative to 235B. |
-
-### Tier 4 — dense, for a reference point only
-
-| Model | Quant | Size | Est. decode | Verdict |
-|---|---|---|---|---|
-| Llama-3.3-70B | Q4_K_M | ~42 GB | **~2–4 tok/s** | Too slow to chat with. Run once to publish an honest dense-vs-MoE number. |
-
-## ⚠ The real limitation: prefill, not decode
-
-Decode (generating tokens) is bandwidth-bound and this box is fine at it.
-**Prefill** (ingesting your prompt) is *compute*-bound, and Zen2 is weak there:
-AVX2 + FMA only, **no AVX-512, no VNNI, no AMX**. A modern Xeon with AMX is roughly
-an order of magnitude faster per core at this specific job.
-
-Expect **tens of tokens/sec of prompt ingestion**, not thousands. Practical impact for
-agentic use in OpenClaw, where contexts are large:
-
-- a 2k-token prompt → a few seconds, fine
-- a **20k-token** coding context → plausibly **2–8 minutes** before the first token
-
-This is the finding most likely to kill the use case, so **measure prefill first**, not
-decode. Mitigations if it hurts: enable prompt caching / KV reuse in `llama-server`
-(`--cache-reuse`), keep contexts tight, and prefer the smaller-active-param models.
-
-## Engine choice: llama.cpp, not Ollama
-
-Recommend **`llama.cpp` / `llama-server`** on the node rather than Ollama:
-
-- Exposes the **NUMA controls that matter here** (`--numa distribute`) — with 8 NUMA
-  nodes, default allocation will scatter weights and cost a large fraction of
-  achievable bandwidth. Ollama does not surface this well.
-- Explicit thread and thread-batch control (`-t` / `-tb`), needed for the stepped
-  thermal ramp.
-- Serves an **OpenAI-compatible `/v1`** API directly, which is what OpenClaw wants.
-- Plain zip, no installer — much easier to stage onto an **air-gapped** box.
-
-Ollama stays on the **AI PC** (already installed, on 127.0.0.1:11434) for GPU work.
-
-## Benchmark plan
-
-Everything below is a load run on a node governed by the thermal-ramp rule, so it is
-sequenced as a ramp and needs an explicit go before each stage.
-
-**Step 0 — bandwidth truth. ✅ DONE 2026-08-02: 61.5 GB/s** across 8 NUMA nodes, and the
-discovery that default (non-NUMA-pinned) allocation collapses it to ~20 GB/s. Thermally
-a non-event — CPU peaked 42 °C, VR_DIMM 55 °C, far below the abort thresholds.
-See [../results/BANDWIDTH_FINDINGS.md](../results/BANDWIDTH_FINDINGS.md).
-
-**Step 1 — pipeline smoke test.** `gpt-oss-20b` (~12 GB). Confirms the runtime, the
-API, and the OpenClaw wiring end to end on a model small enough that nothing can go
-wrong. Low thermal load.
-
-**Step 2 — the real question.** `gpt-oss-120b` (~63 GB). Measure prefill tok/s and
-decode tok/s at 16 / 24 / 32 / 48 / 64 threads, with `--numa distribute` on and off.
-This is the decision point for the whole project.
-
-**Step 3 — baselines.** `Qwen3-30B-A3B` (MoE speed ceiling) and `Llama-3.3-70B`
-(dense floor), for context.
-
-**Step 4 — stretch.** Only if step 2 is good: `Qwen3-235B-A22B` Q3 or `Llama-4-Scout`.
-
-Throughout, poll BMC Redfish for **`VR_DIMMG1_TEMP` and `DIMMG1_TEMP`** (the real
-hotspots for bandwidth-bound load — CPU temp will look deceptively cool) with
-back-off thresholds, reusing the pattern already in
-`dualepyc_ref\tools\fan_validate_step.ps1`.
-
-## Getting the weights onto an air-gapped box
-
-The node has **no internet** — this is a hard rule, not an obstacle to route around.
-Staging path:
-
-1. Download GGUF/MXFP4 weights **on the AI PC** (which has internet).
-2. Copy over the cluster link to the node. That link is **1 GbE** (the AI PC's USB
-   adapter is the cap), so ~63 GB ≈ **10–15 min** at line rate. Use the existing
-   `C$` admin share or SSH/SCP.
-3. Nothing is ever downloaded or activated on the node itself.
-
-Disk: C: has ~200 GB free. The full shortlist (12 + 18 + 63 + 42 GB ≈ 135 GB) fits,
-but not with the 235B stretch model on top. Keep hot models on C: and archive
-cold GGUFs to D: (5.1 TB).
+| Model | Why not |
+|---|---|
+| Qwen3-235B-A22B | 22 B active → ~2 tok/s, and won't fit |
+| Llama-4-Scout | 17 B active → ~3 tok/s |
+| Llama-3.3-70B (dense) | ~2–4 tok/s; dense is the wrong shape entirely |
+| Anything under ~15 GB | the 4080 does it several times faster |
