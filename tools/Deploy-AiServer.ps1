@@ -5,9 +5,9 @@
 #   * pins/unpins powerctl's NO_SHUTDOWN.flag based on RECENT REQUEST ACTIVITY, so the node can
 #     still power itself down overnight instead of being held awake forever
 #
-# Idempotent. Use -Enable / -Disable to toggle whether the server is allowed to run at all;
-# it is OFF by default because the node may be woken for CFD and auto-loading a 115 GB model on
-# every boot could starve a solve.
+# Idempotent. Use -Enable / -Disable to toggle whether the server is allowed to run at all.
+# It is OFF by default because the node may be woken for CFD and inference must not contend with
+# a solver before the watchdog's first scheduled check.
 
 param(
   [switch]$Enable,

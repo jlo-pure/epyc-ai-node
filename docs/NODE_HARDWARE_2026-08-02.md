@@ -57,6 +57,10 @@ and a leftover `nvidia-smi` / `NVDisplay.Container` — that is a **stale entry 
 card the user has since removed**. `nvidia-smi` fails to find a driver. Treat this
 box as **CPU-only**.
 
+**Planned 2026-08-12:** the user will shut the node down and reinstall a GTX 1080 Ti
+for hybrid CPU/GPU Qwen benchmarking. Re-audit PnP, driver, CUDA, power, thermals, and
+PCIe link state after the next boot before treating the GPU as available.
+
 ## Storage
 
 | Volume | Device | Size | Free |
@@ -66,8 +70,8 @@ box as **CPU-only**.
 
 Model weights want to be on **C: (NVMe)** — they are read once into page cache at
 load, and a 63 GB model off the USB HDD would take ~7 min to load vs ~30 s off NVMe.
-200 GB free is enough for the shortlist if we are selective; D: is fine as a cold
-archive of GGUFs.
+The node AI-storage policy is now **C: only**. Do not use D: for models, service files,
+caches, logs, or cold GGUF archives.
 
 ## Network — **the LAN assumption needs correcting**
 

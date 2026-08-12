@@ -1,8 +1,8 @@
 # Wiring the EPYC node into OpenClaw
 
-**Status: working.** Verified end to end — OpenClaw runs agent turns against gpt-oss-120b
-on the node. Three separate blockers had to be cleared; none were obvious from the
-outside, and all three are recorded here so they don't have to be rediscovered.
+**Current status (2026-08-12): working with Qwen3.6-27B Q5_K_M.** The former
+`gpt-oss-120b` deployment was intentionally retired and deleted. The historical blocker
+analysis below remains useful, but current commands and identifiers are the Q5 values here.
 
 ## Configuration
 
@@ -13,10 +13,10 @@ unchanged** (`ollama/batiai/qwen3.6-27b:iq3`) — the node is opt-in per run.
 "models": { "providers": { "epyc": {
   "api": "openai-completions",
   "apiKey": "not-required",
-  "baseUrl": "http://10.55.0.3:8080/v1",
+  "baseUrl": "http://127.0.0.1:8081/v1",
   "models": [{
-    "id": "gpt-oss-120b",
-    "name": "gpt-oss-120b (EPYC node)",
+    "id": "qwen3.6-27b-q5-k-m",
+    "name": "Qwen3.6-27B Q5_K_M (EPYC node)",
     "contextWindow": 32768,
     "maxTokens": 4096,
     "input": ["text"],
@@ -34,10 +34,11 @@ Backup of the pre-change config: `~/.openclaw/openclaw.json.bak-preepyc`.
 
 ```bash
 openclaw models list
-openclaw agent --local --agent main --model epyc/gpt-oss-120b --message "your prompt" --timeout 900
+openclaw agent --local --agent main --model epyc/qwen3.6-27b-q5-k-m --message "your prompt" --timeout 1800
 ```
 
-Or make it the default: `openclaw models set epyc/gpt-oss-120b`.
+Or make it the default: `openclaw models set epyc/qwen3.6-27b-q5-k-m`. The current
+default intentionally remains `ollama/batiai/qwen3.6-27b:iq3`.
 
 `--agent main` (or `--to` / `--session-key` / `--session-id`) is **required** — without a
 session target the CLI errors out before reaching the model.

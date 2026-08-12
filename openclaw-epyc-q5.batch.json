@@ -1,0 +1,22 @@
+[
+  {
+    "path": "models.providers.epyc.models[0].id",
+    "value": "qwen3.6-27b-q5-k-m"
+  },
+  {
+    "path": "models.providers.epyc.models[0].name",
+    "value": "Qwen3.6-27B Q5_K_M (EPYC node)"
+  },
+  {
+    "path": "models.providers.epyc.models[0].reasoning",
+    "value": true
+  },
+  {
+    "path": "models.providers.epyc.models[0].contextWindow",
+    "value": 32768
+  },
+  {
+    "path": "models.providers.epyc.models[0].maxTokens",
+    "value": 4096
+  }
+]

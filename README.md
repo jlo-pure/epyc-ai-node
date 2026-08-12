@@ -3,38 +3,39 @@
 Run local LLMs on the dual-EPYC CFD node (`DUALEPYC`, 10.55.0.3) while it isn't solving
 CFD, and use it from OpenClaw on the AI PC.
 
-**Status (2026-08-02): benchmarked and decided. Not yet deployed as a service.**
-Three models tested, five settings tested. Winner chosen. Two operational blockers
-remain before this can run unattended.
+**Current status (2026-08-12): Qwen3.6-27B Q5_K_M is deployed and self-managing.**
+The former `gpt-oss-120b` service/model was intentionally retired and deleted. OpenClaw
+can opt into `epyc/qwen3.6-27b-q5-k-m`; its default local IQ3 model remains unchanged.
+**Node storage policy: use C: only. Do not place or run AI models, logs, or service files
+from D:.** The watchdog rejects a model path whose drive root is not `C:\`.
 
 ---
 
 ## The answer
 
-**Run `gpt-oss-120b` with this command. Nothing else tested beat it.**
+**Run Qwen3.6-27B Q5_K_M with this command.**
 
 ```bash
-llama-server -m C:\AI\models\gpt-oss-120b-MXFP4.gguf -c 16384 --threads 16 --threads-batch 64 --metrics --host 0.0.0.0 --port 8080
+llama-server -m C:\AI\models\qwen36-27b-Q5_K_M.gguf --alias qwen3.6-27b-q5-k-m -c 32768 --threads 8 --threads-batch 48 --jinja --cache-reuse 256 --metrics --host 0.0.0.0 --port 8080
 ```
 
-**Verified end-to-end: 8.42 tok/s** over the HTTP API (7.93 / 8.58 / 8.76 across three
-warm runs), and **~79 s** to first token on a cold 8k context. Comfortable reading pace —
-good for drafting, analysis and review; weak for interactive chat; poor for tight agentic
-loops where every tool call re-runs prefill.
+The selected Q5 benchmark measured **1.916 tok/s decode** at 8 threads and **13.762
+tok/s pp512** at 48 batch threads. It is a quality-first, unattended-work choice, not a
+fast interactive-chat configuration. The older 120B measurements below are retained as
+historical benchmark evidence, not as deployment instructions.
 
-⚠ **`--threads 16`, not 8.** The decode optimum is *model-specific*: the 120b peaks at 16,
-the 20b at 8. Deploying with 8 by mistake cost **63%** (5.2 vs 8.4 tok/s measured over the
-API). Don't carry a thread count across models.
+⚠ **Thread counts are model-specific.** The Q5 measurements support 8 decode threads and
+48 batch/prefill threads. Do not carry the old 120B settings into this service.
 
 **This is deployed and self-managing** — see [Deployment](#deployment) below. It's currently
 running; `Deploy-AiServer.ps1 -Status` shows state.
 
-OpenClaw runs on J_DESKTOP and points straight at `http://10.55.0.3:8080/v1`.
-No proxy or bridging needed, so the air gap is untouched.
+OpenClaw runs on J_DESKTOP and uses the loopback wake proxy at
+`http://127.0.0.1:8081/v1`, which forwards only to the air-gapped node service.
 
 ### One integration detail for OpenClaw
 
-gpt-oss emits reasoning into a **separate `reasoning_content` field**, and those tokens
+Qwen3.6 may emit reasoning into a **separate `reasoning_content` field**, and those tokens
 count against `max_tokens`. A request capped at 24 tokens returned an **empty `content`**
 because reasoning consumed the whole budget. Give it generous `max_tokens`, and read
 `reasoning_content` separately if you want the chain of thought.
@@ -124,7 +125,7 @@ installed via `tools\Deploy-AiServer.ps1`. It solves the two things that made th
 to leave running:
 
 **1. CFD wins, automatically.** A solver and the LLM contend for the same memory bandwidth,
-and the 120b holds ~115 GB of 128 GB — co-residency can starve a solve of RAM outright.
+so the inference service must never compete with a production solve.
 The watchdog stops `llama-server` the moment any of `fluent`, `fl_mpi`, `fl_process`,
 `cfx5solve`, `ansyswbu`, `starccm+`, `starccmw` appears, and restarts it 5 min after the
 solver exits. **Tested with a fake `fluent.exe`: yielded in seconds, restarted cleanly.**
@@ -137,8 +138,7 @@ is being used, pin off after 20 min of no requests, so the node still sleeps ove
 The flag it writes is stamped `auto:llm`, so it never clobbers a manual pin.
 
 Server start is gated on `C:\AI\AI_ENABLED.flag` — **opt-in by design**, because the node
-may be woken for CFD and auto-loading a 115 GB model on every boot could starve a solve
-before the 2-minute yield check fires.
+may be woken for CFD and inference must yield before a production solve begins.
 
 ```bash
 Deploy-AiServer.ps1            # install / update the watchdog
@@ -226,14 +226,13 @@ powershell -NoProfile -File C:\AI_projects\epyc-ai-node\tools\Install-WakeProxy.
 `-Status` checks the live `/_proxy/health` endpoint as well as the task state, because a task
 sitting at "Ready" can still have a dead process behind it.
 
-### Still to do
+### Power-pin ownership
 
-**Remove the stale manual `NO_SHUTDOWN.flag`.** There is a pre-existing empty (manual) pin
-on the node from earlier work. While it exists, powerctl will never power the node down and
-the activity-gating above is inert. Deleting `C:\powerctl\NO_SHUTDOWN.flag` hands control to
-the watchdog. Left in place deliberately — it changes the machine from "always on" to
-"sleeps when unused", which is a behaviour change worth making knowingly. (An active RDP
-session also keeps the node awake via `respect_sessions`, so it won't vanish under you.)
+The temporary manual installation pin was removed after a live request advanced the token
+counter. The watchdog then created its stamped `auto:llm` pin successfully. Do not delete a
+future pin blindly: inspect its contents, leave foreign/manual pins untouched, and remove
+only a known temporary marker. The `auto:llm` pin clears after 20 minutes without request
+activity. An active RDP session can also keep the node awake through `respect_sessions`.
 
 ---
 

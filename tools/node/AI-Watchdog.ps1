@@ -2,10 +2,10 @@
 #
 # Solves the two things that stop the inference server being safe to leave running:
 #
-#   1. CFD MUST WIN. A solver and llama-server contend for the SAME memory bandwidth, and the
-#      120b holds ~115 GB of 128 GB. Co-residency does not just slow the solve, it can starve it
-#      of RAM outright. So: solver appears -> stop llama-server immediately; solver gone for
-#      CooldownMinutes -> bring it back.
+#   1. CFD MUST WIN. A solver and llama-server contend for the SAME memory bandwidth. Even though
+#      the Qwen3.6-27B Q5 model fits comfortably in RAM, co-residency would materially slow both.
+#      So: solver appears -> stop llama-server immediately; solver gone for CooldownMinutes ->
+#      bring it back.
 #
 #   2. powerctl MUST STILL BE ABLE TO POWER THE NODE DOWN. powerctl's Watch-Idle treats the node
 #      as BUSY if `NO_SHUTDOWN.flag` exists. A loaded-but-waiting llama-server looks idle to it
@@ -18,12 +18,16 @@
 # The flag we write is stamped 'auto:llm' so we never clobber a MANUAL pin the user set by hand.
 #
 # Server start is gated on C:\AI\AI_ENABLED.flag. Deliberately opt-in: the node may be woken for
-# CFD, and auto-loading a 115 GB model on every boot could starve a solve before the 2-minute
-# yield check ever fires.
+# CFD, and the inference workload must never compete with a solver before the 2-minute yield check.
 
 param(
   [string]$Root             = 'C:\AI',
   [string]$PowerctlRoot     = 'C:\powerctl',
+  [string]$ModelPath        = 'C:\AI\models\qwen36-27b-Q5_K_M.gguf',
+  [string]$ModelAlias       = 'qwen3.6-27b-q5-k-m',
+  [int]$ContextSize         = 32768,
+  [int]$DecodeThreads       = 8,
+  [int]$BatchThreads        = 48,
   [int]$IdleGraceMinutes    = 20,   # keep the node pinned this long after the last request
   [int]$CooldownMinutes     = 5,    # wait this long after a solver exits before restarting
   [int]$Port                = 8080
@@ -72,22 +76,25 @@ function Get-TokenCounter {
 }
 
 function Start-Server {
-  $model = Join-Path $Root 'models\gpt-oss-120b-MXFP4.gguf'
-  if(-not (Test-Path -LiteralPath $model)){ Log "CANNOT START: model missing at $model"; return }
-  # Config from the benchmarks. Decode is memory-bound and peaks LOW, prefill is compute-bound and
-  # wants all 64 -- hence the split. NOTE the decode optimum is model-specific: the 120b peaks at
-  # 16 threads (8.14 tok/s; 8 gives 7.95), whereas the 20b peaked at 8. Using 8 here was a
-  # copy-across error from the 20b result. --metrics is required by the activity gate above.
-  # ctx 32768, not 16384: OpenClaw's system prompt + tool definitions alone are ~8.6k tokens, and
-  # it reserves maxTokens on top, so a 16k window overflowed before the user's message was even
-  # added. The model trains to 131072; the limit here is KV memory (~72 KB/token, and only ~6 GB
-  # free once the 120b is resident), so 32k is the safe step up.
-  $a = @('-m',$model,'-c','32768','--threads','16','--threads-batch','64',
+  $modelRoot = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($ModelPath))
+  if($modelRoot -ine 'C:\'){
+    Log "CANNOT START: node storage policy permits model files on C: only (got $ModelPath)"
+    return
+  }
+  if(-not (Test-Path -LiteralPath $ModelPath)){ Log "CANNOT START: model missing at $ModelPath"; return }
+  # Measured on this node on 2026-08-12: Q5_K_M decode peaks at 8 threads (1.916 tok/s), while
+  # pp512 plateaus by 48 threads (13.762 tok/s; 64 adds only 0.1%). Keep the split explicit.
+  # --jinja is required for the Qwen3.6 chat template. --metrics drives the activity/power gate.
+  # 32k leaves enough prompt budget for OpenClaw's standing tool/system prompt plus a 4096-token
+  # response reserve. --cache-reuse helps repeated agent turns with a shared prefix.
+  $a = @('-m',$ModelPath,'--alias',$ModelAlias,'-c',$ContextSize,
+         '--threads',$DecodeThreads,'--threads-batch',$BatchThreads,
+         '--jinja','--cache-reuse','256',
          '--host','0.0.0.0','--port',$Port,'--metrics')
   Start-Process -FilePath (Join-Path $Root 'llamacpp\llama-server.exe') -ArgumentList $a `
     -RedirectStandardOutput (Join-Path $Root 'logs\server.out.log') `
     -RedirectStandardError  (Join-Path $Root 'logs\server.err.log') -WindowStyle Hidden
-  Log "STARTED llama-server (-t 8 -tb 64, ctx 16384, port $Port)"
+  Log "STARTED llama-server ($ModelAlias, -t $DecodeThreads, -tb $BatchThreads, ctx $ContextSize, port $Port)"
 }
 
 function Stop-Server($why){
@@ -155,8 +162,12 @@ if($null -eq $tok){
   Log 'metrics unavailable (server loading or --metrics missing) -- not pinning'
   Write-State $state; return
 }
-if($state.LastTokens -lt 0){ $state.LastTokens = $tok }
-if($tok -gt $state.LastTokens){
+if($state.LastTokens -lt 0 -or $tok -lt $state.LastTokens){
+  # A fresh server resets its counters. If requests arrived before this first readable metrics
+  # poll, a non-zero counter is itself evidence of recent activity and must pin the node.
+  if($tok -gt 0){ $state.LastActivityUtc = $now.ToString('o') }
+  $state.LastTokens = $tok
+} elseif($tok -gt $state.LastTokens){
   $state.LastActivityUtc = $now.ToString('o')
   $state.LastTokens = $tok
 }

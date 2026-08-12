@@ -1,5 +1,11 @@
 # What to run on DUALEPYC — plan and measured results
 
+> **Deployment update (2026-08-12):** the active quality-first service is
+> Qwen3.6-27B Q5_K_M at `C:\AI\models\qwen36-27b-Q5_K_M.gguf`, using 8 decode
+> threads, 48 batch threads, and a 32k context. The former 120B model was intentionally
+> retired and deleted. The tables below preserve the earlier comparison history.
+> Node AI storage is C:-only; D: is not an allowed model or service location.
+>
 > Superseded the original estimate-based plan. Everything below marked **measured** is
 > from a real run on the node; see `results/` for the raw logs.
 
