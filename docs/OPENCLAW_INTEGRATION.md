@@ -30,23 +30,51 @@ unchanged** (`ollama/batiai/qwen3.6-27b:iq3`) — the node is opt-in per run.
     "compat": { "supportsTools": true, "supportsUsageInStreaming": true }
   }]
 }}},
-"tools": { "byProvider": { "epyc": { "deny": ["cron"] } } }
+"tools": { "byProvider": { "epyc": {
+  "profile": "minimal",
+  "alsoAllow": [
+    "read", "memory_search", "memory_get", "web_search", "web_fetch",
+    "agent-activity__agent_activity_list_logs",
+    "agent-activity__agent_activity_query",
+    "agent-activity__agent_activity_summary"
+  ],
+  "deny": ["cron"]
+} } }
 ```
 
 Backup of the pre-change config: `~/.openclaw/openclaw.json.bak-preepyc`.
+Backup immediately before the lean-worker change:
+`~/.openclaw/openclaw.json.bak-pre-epyc-lean-20260812`.
+
+The dedicated `epyc` agent points to `epyc/qwen3.6-27b-q5-k-m`, uses
+`~/.openclaw/workspace-epyc`, and has `skills: []`. Keeping the provider policy read-only
+is intentional: the primary controller supplies bounded inputs and owns edits, execution,
+integration, and final verification.
 
 ## Usage
 
 ```bash
 openclaw models list
-openclaw agent --local --agent main --model epyc/qwen3.6-27b-q5-k-m --message "your prompt" --timeout 1800
+openclaw agent --local --agent epyc --message "your prompt" --thinking off --json --timeout 1800
+openclaw agent --local --agent epyc --message-file "C:\path\to\task.txt" --thinking off --json --timeout 1800
 ```
 
-Or make it the default: `openclaw models set epyc/qwen3.6-27b-q5-k-m`. The current
-default intentionally remains `ollama/batiai/qwen3.6-27b:iq3`.
+In the OpenClaw UI, select **EPYC Q5 lean worker** as the agent. The current default model
+intentionally remains `ollama/batiai/qwen3.6-27b:iq3`; do not make EPYC the global default.
 
-`--agent main` (or `--to` / `--session-key` / `--session-id`) is **required** — without a
-session target the CLI errors out before reaching the model.
+`--agent epyc` selects the lean workspace and zero-skills prompt. A direct model override
+on `main` still gets the provider's read-only tools, but retains the larger main workspace
+prompt and is therefore slower.
+
+### Lean-profile acceptance
+
+The same one-tool acceptance pattern improved from **554.4 seconds** on `main` to
+**167.5 seconds** on the dedicated `epyc` agent, about **70% faster**. Estimated standing
+prompt tokens fell from 10,829 to 6,062; system-prompt characters fell from 35,125 to
+19,757; tool-schema characters fell from 15,087 to 5,550; skill-prompt characters fell
+from 6,903 to zero. The lean run succeeded on its first attempt with exactly one requested
+tool call, no failure, no idle retry, and no compaction. This remains a background worker,
+not a fast interactive model.
 
 ## Blocker 1 — context overflow before the model was ever contacted
 

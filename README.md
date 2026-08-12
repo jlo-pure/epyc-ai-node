@@ -36,6 +36,21 @@ running; `Deploy-AiServer.ps1 -Status` shows state.
 OpenClaw runs on J_DESKTOP and uses the loopback wake proxy at
 `http://127.0.0.1:8081/v1`, which forwards only to the air-gapped node service.
 
+Use the dedicated lean worker for quality-first background tasks:
+
+```powershell
+openclaw agent --local --agent epyc --message "your task" --thinking off --json --timeout 1800
+```
+
+For a long prompt, save it as UTF-8 text and replace `--message` with
+`--message-file C:\path\to\task.txt`. In the OpenClaw UI, choose the agent named
+**EPYC Q5 lean worker**. The default IQ3 model remains unchanged.
+
+The EPYC provider is deliberately read-only: status, file reading, memory lookup, web
+research, and activity-log tools only. It has no shell, file-write, scheduler, or subagent
+tools. Use it for research, synthesis, log triage, and long analysis; return implementation
+work to Codex or the normal local agent.
+
 ### One integration detail for OpenClaw
 
 Qwen3.6 may emit reasoning into a **separate `reasoning_content` field**, and those tokens
