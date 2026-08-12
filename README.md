@@ -98,6 +98,7 @@ weight per token — a dense 70B lands at 2–4 tok/s here. MoE reads only activ
 | `--repack` / `--no-repack` | **No effect** on speed or memory — MXFP4 tensors appear not to be repackable |
 | `--cache-reuse` | **Unsupported** for gpt-oss-120b; logged as disabled at startup |
 | Qwen3-Next-80B-A3B | Slower on both axes (above) |
+| **Muse Glimmer 30B** (dense) | **2.16 tok/s — 3.8× slower than the 120b despite being 3.5× smaller.** Tested because it scores 35 on the AA Intelligence Index vs gpt-oss-120b's 24; the dense penalty erased the gain. Prefill 8.7 tok/s (~15 min to first token at 8k). Needs llama.cpp ≥ b10362 to load at all. → [GLIMMER_FINDINGS](results/GLIMMER_FINDINGS.md) |
 | Multi-instance fan-out | Dead for the 120b — at ~115 GB resident, only one instance fits |
 | **High Performance power plan** | **8.6% slower** for decode than Balanced. Pinning 64 cores at 3500 MHz burns package power the 16 working cores want as boost headroom; it also ran hotter for less throughput. Prefill gains a marginal 1.2% (all 64 threads busy, nothing parked). **Stay on Balanced.** → [POWERMODE_FINDINGS](results/POWERMODE_FINDINGS.md) |
 
@@ -262,6 +263,10 @@ and is a reason to be sceptical of pushing context much beyond the current 32k.
   it now holds Stratum 4 off 10.55.0.1. Node clock also set, 12-hour display applied.
 - **Node firewall**: TCP 8080 inbound allowed from `10.55.0.0/24` only, for the API.
 - Node conventions: `C:\AI\llamacpp`, `C:\AI\models`, `C:\AI\logs`.
+- **A second llama.cpp lives at `C:\AI\llamacpp-b10362`** (2026-08-11), installed side-by-side
+  for the Glimmer test because architectures newer than the original **b10235** will not load on
+  it. `C:\AI\llamacpp` is untouched and still serves gpt-oss-120b — deliberately, so a build
+  upgrade can never take the running service down. Point new experiments at the newer path.
 
 ---
 
