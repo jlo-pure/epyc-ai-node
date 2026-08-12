@@ -1,8 +1,13 @@
 # Wiring the EPYC node into OpenClaw
 
-**Current status (2026-08-12): working with Qwen3.6-27B Q5_K_M.** The former
+**Current status (2026-08-12): working with Qwen3.6-27B Q5_K_M through the GTX 1080 Ti
+CUDA service.** The former
 `gpt-oss-120b` deployment was intentionally retired and deleted. The historical blocker
 analysis below remains useful, but current commands and identifiers are the Q5 values here.
+
+The live server uses llama.cpp `b10375` with a 32k context, one parallel slot, and
+`--fit-target 768 --fit-ctx 32768`. The measured production-sized smoke auto-fit 25/65
+layers and decoded at 2.70 tok/s while keeping peak VRAM at 8,549 MiB.
 
 ## Configuration
 

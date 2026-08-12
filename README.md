@@ -3,7 +3,8 @@
 Run local LLMs on the dual-EPYC CFD node (`DUALEPYC`, 10.55.0.3) while it isn't solving
 CFD, and use it from OpenClaw on the AI PC.
 
-**Current status (2026-08-12): Qwen3.6-27B Q5_K_M is deployed and self-managing.**
+**Current status (2026-08-12): Qwen3.6-27B Q5_K_M is deployed with GTX 1080 Ti
+offload and is self-managing.**
 The former `gpt-oss-120b` service/model was intentionally retired and deleted. OpenClaw
 can opt into `epyc/qwen3.6-27b-q5-k-m`; its default local IQ3 model remains unchanged.
 **Node storage policy: use C: only. Do not place or run AI models, logs, or service files
@@ -16,16 +17,18 @@ from D:.** The watchdog rejects a model path whose drive root is not `C:\`.
 **Run Qwen3.6-27B Q5_K_M with this command.**
 
 ```bash
-llama-server -m C:\AI\models\qwen36-27b-Q5_K_M.gguf --alias qwen3.6-27b-q5-k-m -c 32768 --threads 8 --threads-batch 48 --jinja --cache-reuse 256 --metrics --host 0.0.0.0 --port 8080
+C:\AI\llamacpp-b10375-cuda12.4\llama-server.exe -m C:\AI\models\qwen36-27b-Q5_K_M.gguf --alias qwen3.6-27b-q5-k-m -c 32768 --parallel 1 --threads 8 --threads-batch 48 --fit-target 768 --fit-ctx 32768 --jinja --metrics --host 0.0.0.0 --port 8080
 ```
 
-The selected Q5 benchmark measured **1.916 tok/s decode** at 8 threads and **13.762
-tok/s pp512** at 48 batch threads. It is a quality-first, unattended-work choice, not a
-fast interactive-chat configuration. The older 120B measurements below are retained as
-historical benchmark evidence, not as deployment instructions.
+The production-sized 32k smoke test auto-fit **25/65 layers** to the GTX 1080 Ti and
+measured **2.70 tok/s decode** with a visible non-thinking chat response. It used 8,549 MiB
+peak VRAM and peaked at 52 C / 205 W / 27% fan. The fixed `-ngl 32` short-context test was
+slightly faster at 2.918 tok/s, but is not deployed because it leaves too little VRAM for
+the real 32k context. The older CPU and 120B measurements remain historical evidence.
 
 ⚠ **Thread counts are model-specific.** The Q5 measurements support 8 decode threads and
-48 batch/prefill threads. Do not carry the old 120B settings into this service.
+48 batch/prefill threads. Keep one parallel slot and the 768 MiB auto-fit reserve together;
+do not deploy the short-context `-ngl 32` result or carry old 120B settings into this service.
 
 **This is deployed and self-managing** — see [Deployment](#deployment) below. It's currently
 running; `Deploy-AiServer.ps1 -Status` shows state.

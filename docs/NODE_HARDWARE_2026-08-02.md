@@ -51,15 +51,17 @@ good for memory-bound work: each core gets a large share of fabric and L3, and
 
 ## GPU
 
-**None.** `Win32_VideoController` reports only ASPEED AST2500 (BMC display, 32 MB).
-A `NVIDIA GeForce GTX 1080 Ti` still appears in the PnP tree with status `Unknown`
-and a leftover `nvidia-smi` / `NVDisplay.Container` — that is a **stale entry from a
-card the user has since removed**. `nvidia-smi` fails to find a driver. Treat this
-box as **CPU-only**.
+**NVIDIA GeForce GTX 1080 Ti installed and verified 2026-08-12.** The active adapter
+reports PnP status `OK`, 11,264 MiB VRAM, PCIe Gen3 x16, and NVIDIA driver `582.66`
+(signed driver version `32.0.15.8266`). Post-update idle telemetry was 31 C, about
+11 W, and P8. The new driver loaded without a reboot; Windows reported no pending
+reboot and no WHEA errors.
 
-**Planned 2026-08-12:** the user will shut the node down and reinstall a GTX 1080 Ti
-for hybrid CPU/GPU Qwen benchmarking. Re-audit PnP, driver, CUDA, power, thermals, and
-PCIe link state after the next boot before treating the GPU as available.
+Driver `582.66` is NVIDIA's Pascal security-maintenance package, not a current Game
+Ready or Studio branch. The previous `572.16` package was exported before updating
+to `C:\AI\driver-backups\nvidia-572.16`. A second, non-present GTX 1080 Ti PnP entry
+from the earlier card installation remains in the device database; use `-PresentOnly`
+or `nvidia-smi` when checking the installed card. Treat the node as GPU-capable.
 
 ## Storage
 

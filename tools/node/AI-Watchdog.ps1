@@ -24,8 +24,11 @@ param(
   [string]$Root             = 'C:\AI',
   [string]$PowerctlRoot     = 'C:\powerctl',
   [string]$ModelPath        = 'C:\AI\models\qwen36-27b-Q5_K_M.gguf',
+  [string]$RuntimeDir       = 'C:\AI\llamacpp-b10375-cuda12.4',
   [string]$ModelAlias       = 'qwen3.6-27b-q5-k-m',
   [int]$ContextSize         = 32768,
+  [int]$ParallelSlots       = 1,
+  [int]$FitTargetMiB        = 768,
   [int]$DecodeThreads       = 8,
   [int]$BatchThreads        = 48,
   [int]$IdleGraceMinutes    = 20,   # keep the node pinned this long after the last request
@@ -77,24 +80,32 @@ function Get-TokenCounter {
 
 function Start-Server {
   $modelRoot = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($ModelPath))
+  $runtimeRoot = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($RuntimeDir))
   if($modelRoot -ine 'C:\'){
     Log "CANNOT START: node storage policy permits model files on C: only (got $ModelPath)"
     return
   }
+  if($runtimeRoot -ine 'C:\'){
+    Log "CANNOT START: node storage policy permits runtime files on C: only (got $RuntimeDir)"
+    return
+  }
   if(-not (Test-Path -LiteralPath $ModelPath)){ Log "CANNOT START: model missing at $ModelPath"; return }
-  # Measured on this node on 2026-08-12: Q5_K_M decode peaks at 8 threads (1.916 tok/s), while
-  # pp512 plateaus by 48 threads (13.762 tok/s; 64 adds only 0.1%). Keep the split explicit.
+  $serverExe = Join-Path $RuntimeDir 'llama-server.exe'
+  if(-not (Test-Path -LiteralPath $serverExe)){ Log "CANNOT START: CUDA llama-server missing at $serverExe"; return }
+  # Measured on this node on 2026-08-12: the 32k, one-slot auto-fit service selected 25/65
+  # GPU layers, decoded at 2.70 tok/s, and used 8,549 MiB peak VRAM. A fixed -ngl 32 wins
+  # the short-context benchmark but leaves too little room for the real 32k KV/context allocation.
   # --jinja is required for the Qwen3.6 chat template. --metrics drives the activity/power gate.
   # 32k leaves enough prompt budget for OpenClaw's standing tool/system prompt plus a 4096-token
-  # response reserve. --cache-reuse helps repeated agent turns with a shared prefix.
-  $a = @('-m',$ModelPath,'--alias',$ModelAlias,'-c',$ContextSize,
+  # response reserve. One slot avoids multiplying the 32k KV allocation on the 11 GiB GPU.
+  $a = @('-m',$ModelPath,'--alias',$ModelAlias,'-c',$ContextSize,'--parallel',$ParallelSlots,
          '--threads',$DecodeThreads,'--threads-batch',$BatchThreads,
-         '--jinja','--cache-reuse','256',
+         '--fit-target',$FitTargetMiB,'--fit-ctx',$ContextSize,'--jinja',
          '--host','0.0.0.0','--port',$Port,'--metrics')
-  Start-Process -FilePath (Join-Path $Root 'llamacpp\llama-server.exe') -ArgumentList $a `
+  Start-Process -FilePath $serverExe -ArgumentList $a `
     -RedirectStandardOutput (Join-Path $Root 'logs\server.out.log') `
     -RedirectStandardError  (Join-Path $Root 'logs\server.err.log') -WindowStyle Hidden
-  Log "STARTED llama-server ($ModelAlias, -t $DecodeThreads, -tb $BatchThreads, ctx $ContextSize, port $Port)"
+  Log "STARTED CUDA llama-server ($ModelAlias, -t $DecodeThreads, -tb $BatchThreads, ctx $ContextSize, slots $ParallelSlots, fit ${FitTargetMiB}MiB, port $Port)"
 }
 
 function Stop-Server($why){

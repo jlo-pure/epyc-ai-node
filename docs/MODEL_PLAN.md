@@ -2,8 +2,10 @@
 
 > **Deployment update (2026-08-12):** the active quality-first service is
 > Qwen3.6-27B Q5_K_M at `C:\AI\models\qwen36-27b-Q5_K_M.gguf`, using 8 decode
-> threads, 48 batch threads, and a 32k context. The former 120B model was intentionally
-> retired and deleted. The tables below preserve the earlier comparison history.
+> threads, 48 batch threads, a 32k context, one parallel slot, and GTX 1080 Ti auto-fit
+> with a 768 MiB reserve. The production-sized smoke selected 25/65 GPU layers and measured
+> 2.70 tok/s decode at 8,549 MiB peak VRAM. The former 120B model was intentionally retired
+> and deleted. The tables below preserve the earlier comparison history.
 > Node AI storage is C:-only; D: is not an allowed model or service location.
 >
 > Superseded the original estimate-based plan. Everything below marked **measured** is
