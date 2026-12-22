@@ -1,9 +1,14 @@
+# epyc-ai-node — 2026-12-22 STATUS (read first)
+
+**Live ground truth (2026-12-22):** DUALEPYC `10.55.0.3` (1 RTX 3090), 9950X-DDR5 `10.55.0.2` (RTX 3090 + Quadro RTX 4000, llama 128K), EPYC7742 `10.55.0.6` Windows / `10.55.0.4` Ubuntu (RTX 3090 + Quadro RTX 4000, BMC `10.55.0.14`). The 2026-08-12 Qwen3.6-27B Q5_K_M / GTX 1080 Ti / 32K setup below is **historical**. Verify the live llama-server before relying on any model, context, or GPU claim below.
+
+
 # epyc-ai-node
 
 Run local LLMs on the dual-EPYC CFD node (`DUALEPYC`, 10.55.0.3) while it isn't solving
 CFD, and use it from OpenClaw on the AI PC.
 
-**Current status (2026-08-12): Qwen3.6-27B Q5_K_M is deployed with GTX 1080 Ti
+**Historical status (2026-08-12): Qwen3.6-27B Q5_K_M was deployed with GTX 1080 Ti
 offload and is self-managing.**
 The former `gpt-oss-120b` service/model was intentionally retired and deleted. OpenClaw
 can opt into `epyc/qwen3.6-27b-q5-k-m`; its default local IQ3 model remains unchanged.
